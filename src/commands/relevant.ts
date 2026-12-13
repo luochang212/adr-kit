@@ -66,6 +66,12 @@ export function relevantCommand(
   if (gitInput) {
     lines.unshift(`Git input: ${options.staged ? 'staged changes only' : `working tree against ${options.base} (including non-ignored untracked files)`}; ${inputs.length} changed path(s).`, '');
   }
+  if (result.carriedDirectories.length > 0) {
+    lines.unshift(
+      `Directory input read as Git carries it; ignored files are not included: ${result.carriedDirectories.join(', ')}`,
+      '',
+    );
+  }
   if (result.unscopedCount > 0) {
     lines.push(`\nScope coverage: ${result.unscopedCount} active record(s) have no paths: scope; run "adrkit list" and check them for relevance.`);
   }

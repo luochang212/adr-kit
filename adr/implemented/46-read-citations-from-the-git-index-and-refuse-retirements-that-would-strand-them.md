@@ -79,3 +79,10 @@ them requires. The retirement scan costs one pass over the corpus per
 `archive`/`supersede`, and it reads the working tree, so a citation staged but
 not written to disk is invisible to it.
 
+### Later changes
+
+**Amended by ADR 56:** the repository defined here — what Git carries — now
+also serves scope retrieval's directory inputs, so the two repository-wide
+reads agree on what the repository is. Citation validation and the retirement
+refusal above are unchanged.
+

@@ -1,8 +1,11 @@
 import { readdirSync, statSync } from 'node:fs';
 import { isAbsolute, join, relative, resolve, sep } from 'node:path';
 import type { AdrRecord } from './adr.js';
+import { gitListedFiles } from './git.js';
 import { globMatches } from './glob.js';
 import { listRecords } from './repository.js';
+
+// @adr 23, 56 — this module is the scope retrieval those records define.
 
 export interface RelevantMatch {
   record: AdrRecord;
@@ -21,6 +24,16 @@ export interface RelevantResult {
   rejected: RelevantMatch[];
   diagnostics: ScopeDiagnostic[];
   unscopedCount: number;
+  /** Directory inputs that were read as Git carries them, in input order. */
+  carriedDirectories: string[];
+}
+
+/** One input's acquired paths: the input itself plus what a directory held. */
+interface Acquisition {
+  paths: string[];
+  diagnostics: ScopeDiagnostic[];
+  /** True when a directory came from Git's listing rather than a filesystem walk. */
+  gitCarried: boolean;
 }
 
 const SKIPPED_DIRS = new Set(['.git', 'node_modules']);
@@ -30,29 +43,13 @@ function toPosix(path: string): string {
   return path.split(sep).join('/');
 }
 
-/** Missing paths remain valid planned files; other acquisition failures are explicit. */
-export function candidatePaths(root: string, input: string, cwd: string): {
-  paths: string[];
-  diagnostics: ScopeDiagnostic[];
-} {
-  const cleaned = input.replace(/\/+$/, '');
-  const absolute = isAbsolute(cleaned) ? resolve(cleaned) : resolve(cwd, cleaned);
-  const inside = relative(root, absolute);
-  const base = inside === '..' || inside.startsWith(`..${sep}`) || isAbsolute(inside)
-    ? toPosix(cleaned) : toPosix(inside);
-  const paths = [base];
-  const diagnostics: ScopeDiagnostic[] = [];
-  let info;
-  try {
-    info = statSync(absolute);
-  } catch (error) {
-    if ((error as NodeJS.ErrnoException).code !== 'ENOENT') {
-      diagnostics.push({ path: input, message: `cannot inspect path: ${error instanceof Error ? error.message : String(error)}` });
-    }
-    return { paths, diagnostics };
-  }
-  if (!info.isDirectory()) return { paths, diagnostics };
+function truncated(input: string): ScopeDiagnostic {
+  return { path: input, message: `directory search truncated after ${WALK_LIMIT} files; pass narrower paths` };
+}
 
+/** Walk the directory: the reader for a tree Git cannot describe. */
+function walkDirectory(root: string, input: string, absolute: string, base: string): Acquisition {
+  const acquisition: Acquisition = { paths: [base], diagnostics: [], gitCarried: false };
   const queue = [absolute];
   let fileCount = 0;
   for (let index = 0; index < queue.length; index += 1) {
@@ -61,7 +58,7 @@ export function candidatePaths(root: string, input: string, cwd: string): {
     try {
       entries = readdirSync(dir, { withFileTypes: true });
     } catch (error) {
-      diagnostics.push({
+      acquisition.diagnostics.push({
         path: toPosix(relative(root, dir)) || '.',
         message: `cannot read directory: ${error instanceof Error ? error.message : String(error)}`,
       });
@@ -75,15 +72,72 @@ export function candidatePaths(root: string, input: string, cwd: string): {
         // The scope names the link itself. Include it as a leaf without
         // following directory targets outside the walk or back into a loop.
         if (fileCount === WALK_LIMIT) {
-          diagnostics.push({ path: input, message: `directory search truncated after ${WALK_LIMIT} files; pass narrower paths` });
-          return { paths, diagnostics };
+          acquisition.diagnostics.push(truncated(input));
+          return acquisition;
         }
-        paths.push(toPosix(relative(root, child)));
+        acquisition.paths.push(toPosix(relative(root, child)));
         fileCount += 1;
       }
     }
   }
-  return { paths, diagnostics };
+  return acquisition;
+}
+
+/** Take the directory's files from Git's listing of what the repository carries. */
+function carriedDirectory(input: string, base: string, listed: readonly string[]): Acquisition {
+  const acquisition: Acquisition = { paths: [base], diagnostics: [], gitCarried: true };
+  const prefix = base === '' ? '' : `${base}/`;
+  let fileCount = 0;
+  for (const path of listed) {
+    if (!path.startsWith(prefix)) continue;
+    if (fileCount === WALK_LIMIT) {
+      acquisition.diagnostics.push(truncated(input));
+      break;
+    }
+    acquisition.paths.push(path);
+    fileCount += 1;
+  }
+  return acquisition;
+}
+
+/**
+ * Missing paths remain valid planned files; other acquisition failures are explicit.
+ * `carried` supplies Git's listing of the repository, read on first use so a
+ * query of plain files never pays for it.
+ */
+export function candidatePaths(
+  root: string,
+  input: string,
+  cwd: string,
+  carried: () => string[] | undefined = () => gitListedFiles(root),
+): Acquisition {
+  const cleaned = input.replace(/\/+$/, '');
+  const absolute = isAbsolute(cleaned) ? resolve(cleaned) : resolve(cwd, cleaned);
+  const inside = relative(root, absolute);
+  const outside = inside === '..' || inside.startsWith(`..${sep}`) || isAbsolute(inside);
+  const base = outside ? toPosix(cleaned) : toPosix(inside);
+  const paths = [base];
+  const diagnostics: ScopeDiagnostic[] = [];
+  let info;
+  try {
+    info = statSync(absolute);
+  } catch (error) {
+    if ((error as NodeJS.ErrnoException).code !== 'ENOENT') {
+      diagnostics.push({ path: input, message: `cannot inspect path: ${error instanceof Error ? error.message : String(error)}` });
+    }
+    return { paths, diagnostics, gitCarried: false };
+  }
+  if (!info.isDirectory()) return { paths, diagnostics, gitCarried: false };
+  // Where Git describes the repository, a directory is read as Git carries it:
+  // tracked files plus untracked files no ignore rule excludes, the corpus
+  // `--base` and the citation scan already read. An ignored build output is
+  // not part of what anyone checks out, and walking one spent the budget on
+  // files no decision governs. A directory outside the ADR root is absent
+  // from that listing, and a tree without Git has none; both are walked.
+  const listed = outside ? undefined : carried();
+  return listed === undefined
+    ? walkDirectory(root, input, absolute, base)
+    : carriedDirectory(input, base, listed);
 }
 
 /** The same scope matcher serves explicit paths and literal Git file inputs. */
@@ -96,11 +150,20 @@ export function relevantRecords(
   const candidates = new Set<string>();
   const result: RelevantResult = {
     implemented: [], proposed: [], rejected: [], diagnostics: [], unscopedCount: 0,
+    carriedDirectories: [],
+  };
+  let listing: string[] | undefined | null = null;
+  const carried = (): string[] | undefined => {
+    if (listing === null) listing = gitListedFiles(root);
+    return listing;
   };
   for (const input of inputs) {
-    const acquired = literalPaths ? { paths: [input], diagnostics: [] } : candidatePaths(root, input, cwd);
+    const acquired: Acquisition = literalPaths
+      ? { paths: [input], diagnostics: [], gitCarried: false }
+      : candidatePaths(root, input, cwd, carried);
     acquired.paths.forEach((path) => candidates.add(path));
     result.diagnostics.push(...acquired.diagnostics);
+    if (acquired.gitCarried) result.carriedDirectories.push(input);
   }
 
   const candidateList = [...candidates];
