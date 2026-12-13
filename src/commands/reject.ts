@@ -3,9 +3,9 @@ import { join } from 'node:path';
 import { todayStamp } from '../core/adr.js';
 import { requireRoot } from '../core/config.js';
 import { readRegularText } from '../core/files.js';
-import { folderPath, readRecord, removeRecord, resolveProposed, writeRecord } from '../core/repository.js';
+import { folderPath, listRecords, readRecord, removeRecord, resolveProposed, writeRecord } from '../core/repository.js';
 import { isStagedLifecycleMove, stampLifecycleMove } from '../core/templates.js';
-import { formatIssues, validateRecord } from '../core/validate.js';
+import { formatIssues, validateRecord, validateRecordReferences, type ValidationIssue } from '../core/validate.js';
 
 export function rejectCommand(query: string, reason: string, cwd: string): string {
   const root = requireRoot(cwd);
@@ -19,12 +19,31 @@ export function rejectCommand(query: string, reason: string, cwd: string): strin
   // A rejection needs the rationale it preserves, not an implementation plan
   // for a direction being abandoned. Keep checking the source metadata too,
   // so the lifecycle rewrite cannot silently discard invalid fields.
-  const issues = validateRecord(root, {
-    ...proposal, folder: 'rejected', status: 'rejected', rejectionReason: reason.trim(),
-  });
+  const rejected = { ...proposal, folder: 'rejected' as const, status: 'rejected' as const, rejectionReason: reason.trim() };
+  const issues = validateRecord(root, rejected);
   if (issues.length > 0) {
     throw new Error(`proposal is not ready to reject:\n${formatIssues(issues)}`);
   }
+  // The same readiness gate `implement` and `adrkit validate <name>` apply:
+  // structure plus cross-references. A rejection citing a missing decision
+  // would fail validation, and the pre-commit hook, the moment it lands.
+  let references: ValidationIssue[];
+  let referencesChecked = true;
+  try {
+    references = validateRecordReferences(root, rejected, listRecords(root));
+  } catch {
+    // Resolution tolerated a corrupt sibling so this move can proceed, but the
+    // reference gate needs the whole inventory. Pass without the gate and say
+    // so: an invisible skip is a check silently switched off.
+    references = [];
+    referencesChecked = false;
+  }
+  if (references.length > 0) {
+    throw new Error(`proposal is not ready to reject:\n${formatIssues(references)}`);
+  }
+  const unchecked = referencesChecked
+    ? ''
+    : '\nnote: body references were not checked because another record fails to parse; run "adrkit validate" once that record is fixed';
   const source = readRecord(proposal);
   const patch = {
     status: 'rejected',
@@ -44,7 +63,7 @@ export function rejectCommand(query: string, reason: string, cwd: string): strin
     }
     if (staged !== undefined && isStagedLifecycleMove(source, staged, patch)) {
       removeRecord(proposal);
-      return `resumed an interrupted reject: adr/proposed/${proposal.fileName} had already landed as adr/rejected/${proposal.fileName}; removed the proposal`;
+      return `resumed an interrupted reject: adr/proposed/${proposal.fileName} had already landed as adr/rejected/${proposal.fileName}; removed the proposal${unchecked}`;
     }
     throw new Error(
       `rejected record already exists: adr/rejected/${proposal.fileName}; ` +
@@ -59,7 +78,7 @@ export function rejectCommand(query: string, reason: string, cwd: string): strin
     if (!existsSync(proposal.path)) {
       // The proposal is gone: another run of this rejection completed it, and
       // the staged rejection is that move's result, not ours to roll back.
-      return `rejected adr/proposed/${proposal.fileName} as adr/rejected/${proposal.fileName}`;
+      return `rejected adr/proposed/${proposal.fileName} as adr/rejected/${proposal.fileName}${unchecked}`;
     }
     // Roll the staged rejection back so the move never half-happens; the
     // proposal is untouched and the command can be run again. Exclusive
@@ -76,5 +95,5 @@ export function rejectCommand(query: string, reason: string, cwd: string): strin
       { cause: error },
     );
   }
-  return `rejected adr/proposed/${proposal.fileName} as adr/rejected/${proposal.fileName}`;
+  return `rejected adr/proposed/${proposal.fileName} as adr/rejected/${proposal.fileName}${unchecked}`;
 }

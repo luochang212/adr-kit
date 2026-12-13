@@ -82,6 +82,12 @@ function pathsIssues(root: string, path: string, record: AdrRecord): ValidationI
       issues.push({ path, message: `path "${entry}" must be repository-relative` });
       continue;
     }
+    // The trailing-slash trap one character shorter: `./src/**` validates (the
+    // anchor `./src` exists) and then never matches a repository-relative path.
+    if (entry.startsWith('./')) {
+      issues.push({ path, message: `path "${entry}" must not start with "./"; write "${entry.slice(2)}"` });
+      continue;
+    }
     if (entry.split('/').includes('..')) {
       issues.push({ path, message: `path "${entry}" must not climb out of the repository` });
       continue;

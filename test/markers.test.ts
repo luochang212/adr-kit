@@ -6,7 +6,7 @@ import { fileURLToPath } from 'node:url';
 import { afterEach, describe, expect, it } from 'vitest';
 import { initCommand } from '../src/commands/init.js';
 import { validateCommand } from '../src/commands/validate.js';
-import { citationsTo, findCitations } from '../src/core/markers.js';
+import { citationsTo, findCitations, SCANNED_EXTENSIONS } from '../src/core/markers.js';
 import { folderPath } from '../src/core/repository.js';
 import { validateRepository } from '../src/core/validate.js';
 
@@ -220,6 +220,24 @@ describe('citation validation', () => {
     expect(citationMessages(root)).toEqual([]);
   });
 
+  it('reads the common infrastructure, script, and commented-configuration files', () => {
+    const root = makeRepo();
+    // A whitelist checks only what it names: a citation in a Terraform module
+    // or a PowerShell script used to be invisible to validation.
+    const files = [
+      'infra/main.tf', 'scripts/deploy.ps1', 'lib/app.dart', 'src/init.lua',
+      'build.gradle', 'build.groovy', 'src/core.clj', 'lib/app.ex', 'lib/app.exs',
+      'src/Program.fs', 'src/Program.fsx', 'src/Main.vb', 'scripts/plot.r',
+      'src/run.jl', 'src/main.zig', 'contracts/Token.sol', 'tsconfig.jsonc',
+      'settings.json5',
+    ];
+    for (const file of files) writeSource(root, file, `${cite(99)}\n`);
+    const messages = citationMessages(root);
+    for (const file of files) {
+      expect(messages, file).toContain(`${file}: line 1: cites ADR 99, which does not exist`);
+    }
+  });
+
   it('reports citation sites with the forward-slash path convention', () => {
     const root = makeRepo();
     writeSource(root, 'src/a.ts', `${cite(1)}\n`);
@@ -239,6 +257,23 @@ describe('citation validation', () => {
     expect(result.output).toContain('src/a.ts: line 1: cites ADR 99, which does not exist');
   });
 
+  it('lists exactly the scanned extensions in both CLI references', () => {
+    // A citation in a file type the scan does not read is never checked, and
+    // nothing in the output says so. That limit is only as honest as the list
+    // the reference documents print, so a change here must reach both of them.
+    for (const file of ['docs/cli.md', 'docs/zh/cli.md']) {
+      const document = readFileSync(fileURLToPath(new URL(`../${file}`, import.meta.url)), 'utf8');
+      const start = document.indexOf('`.ts .tsx .js .jsx');
+      // The list ends where the sentence resumes, so adding an extension group
+      // to the document needs no change here.
+      const stop = document.slice(start).search(/[;；]/);
+      expect(start, file).toBeGreaterThan(-1);
+      expect(stop, file).toBeGreaterThan(0);
+      const documented = new Set(document.slice(start, start + stop).match(/\.[a-z0-9]+/g));
+      expect(documented, file).toEqual(new Set(SCANNED_EXTENSIONS));
+    }
+  });
+
   it('this repository keeps its own citations live', () => {
     // A rotted citation fails validation, but a deleted one fails nothing:
     // the ADR 19 citation in retire.ts vanished when ADR 30 superseded that
@@ -250,6 +285,7 @@ describe('citation validation', () => {
       ['src/core/graph-html.ts', [9, 11]],
       ['src/core/decision-atlas.ts', [29]],
       ['src/core/markers.ts', [26]],
+      ['src/core/relevant.ts', [23, 56]],
     ];
     for (const [file, numbers] of expected) {
       const cited = findCitations(readFileSync(join(root, file), 'utf8')).flatMap((entry) => entry.numbers);

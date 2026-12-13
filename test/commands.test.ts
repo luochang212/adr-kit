@@ -152,12 +152,25 @@ describe('initCommand', () => {
     // The bar tells a new agent what belongs here before the rules do, and the
     // deletion paragraph names the ledger that keeps removed numbers safe.
     expect(readme).toContain('vetoing work');
-    expect(readme).toContain('is bookkeeping — delete it rather than archive it');
+    expect(readme).toContain('is bookkeeping: delete it, never archive it');
     expect(readme).toContain('adrkit supersede');
     expect(readme).toContain('adrkit delete, never by hand');
     expect(readme).toContain('adr/.decision-sequence');
     expect(readme).not.toContain('Archived records are never deleted');
-    expect(readme).toContain('archived records\nincluded');
+    // "Archived records included" could be read as "references from archived
+    // records count"; the rule is that an archived record faces the same checks.
+    expect(readme).toContain('applies the same checks to an archived record');
+  });
+
+  it('separates bookkeeping from retired guidance in the generated README', () => {
+    const root = makeRepo();
+    const readme = readFileSync(join(root, 'adr', 'README.md'), 'utf8');
+    // A retired decision vetoes nothing either. Read as one rule, "delete
+    // whatever vetoes nothing" sends an agent to delete guidance that once
+    // governed, which is the case the archive exists for.
+    expect(readme).toContain('never vetoed a change is bookkeeping: delete it, never archive it.');
+    expect(readme).toContain('A record that once guided work and no longer does is archived, not deleted.');
+    expect(readme).not.toContain('A record that vetoes nothing is bookkeeping');
   });
 
   it('documents the created and description fields in the generated README', () => {
@@ -474,6 +487,40 @@ describe('propose and implement', () => {
     expect(allRecords(root).filter(record => record.folder === 'rejected')).toEqual([]);
   });
 
+  it('refuses to reject a proposal whose body references a missing decision', () => {
+    // The same readiness gate as implement and `validate <name>`: structure
+    // plus cross-references. A rejection that landed with a dangling reference
+    // would fail `validate --all` and the pre-commit hook the moment it existed.
+    const root = makeRepo();
+    proposeCommand('Use SQLite', root);
+    const file = fillDraft(root);
+    const content = readFileSync(file, 'utf8').replace(
+      'We need durable local storage.',
+      'We need durable local storage, unlike ADR 99.',
+    );
+    writeFileSync(file, content);
+    expect(() => implementCommand('Use SQLite', root, 'human', 'human')).toThrow(/references decision 99/);
+    expect(() => rejectCommand('Use SQLite', 'we prefer files', root)).toThrow(/references decision 99/);
+    expect(readFileSync(file, 'utf8')).toBe(content);
+    expect(allRecords(root).filter(record => record.folder === 'rejected')).toEqual([]);
+  });
+
+  it('does not count placeholder markup as written content', () => {
+    // A rule marks, an HTML entity, or a bare tag is visible in the file and
+    // says nothing. Required sections need words, so promotion stays gated.
+    const root = makeRepo();
+    proposeCommand('Use SQLite', root);
+    const file = fillDraft(root);
+    writeFileSync(file, readFileSync(file, 'utf8')
+      .replace('We need durable local storage.', '---')
+      .replace('## Proposal\n\nUse SQLite.', '## Proposal\n\n<br>'));
+    const output = validateCommand(root).output;
+    expect(output).toContain('section "## Problem" must contain written content');
+    expect(output).toContain('section "## Proposal" must contain written content');
+    expect(() => implementCommand('Use SQLite', root, 'human', 'human')).toThrow(/must contain written content/);
+    expect(existsSync(file)).toBe(true);
+  });
+
   it.each([
     { from: 'status: proposed', to: 'status: rejected\nreason: already declined', error: /status must be "proposed"/ },
     { from: 'created: 2026-08-19', to: 'created: 2026-08-19\nunknown-field: keep', error: /unknown front matter/ },
@@ -673,6 +720,20 @@ describe('deleteCommand', () => {
     expect(existsSync(join(root, 'adr', 'implemented', '1-use-postgres.md'))).toBe(false);
     expect(journal()).toEqual(['1', '1', '2']);
     expect(validateCommand(root).valid).toBe(true);
+  });
+
+  it('refuses to allocate while the decision journal cannot be read', () => {
+    // An unreadable journal is not an empty one: reading it as empty would
+    // hand a removed number to the next decision, the one thing ADR 48 rules
+    // out. A directory in its place fails the read on every platform and user.
+    const root = makeRepo();
+    recordCommand('One', root, 'human', 'human');
+    recordCommand('Two', root, 'human', 'human');
+    expect(deleteCommand('2', root)).toContain('deleted adr/implemented/2-two.md');
+    rmSync(join(root, 'adr', '.decision-sequence'));
+    mkdirSync(join(root, 'adr', '.decision-sequence'));
+    expect(() => recordCommand('Three', root, 'human', 'human')).toThrow(/cannot read adr\/\.decision-sequence/);
+    expect(existsSync(join(root, 'adr', 'implemented', '2-three.md'))).toBe(false);
   });
 
   it('reports a user-owned mention without rewriting it', () => {
@@ -1349,6 +1410,18 @@ describe('validation through the CLI', () => {
     );
     mkdirSync(join(root, 'src'));
     expect(validateCommand(root).output).toContain('path "src/" must not end with "/"');
+  });
+
+  it('reports a paths scope with a leading "./"', () => {
+    const root = makeRepo();
+    recordCommand('Choice', root, 'agent', 'agent');
+    const path = listRecords(root)[0]!.path;
+    writeFileSync(
+      path,
+      readFileSync(path, 'utf8').replace('created: ', 'paths: ["./src/**"]\ncreated: '),
+    );
+    mkdirSync(join(root, 'src'));
+    expect(validateCommand(root).output).toContain('path "./src/**" must not start with "./"');
   });
 });
 

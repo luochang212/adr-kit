@@ -5,7 +5,10 @@ Records live in `proposed/`, `implemented/`, `rejected/`, and `archived/`.
 The npm package is `adr-kit`; the command it installs is `adrkit`.
 
 Use `adrkit init` for a new project and `adrkit update` when an initialized
-project needs its integrations refreshed. `adrkit instructions` also offers to
+project needs its integrations refreshed. `update` also removes the files of
+workflows that earlier releases installed and later retired (`adrkit-accept`,
+`adrkit-decide`) and reports them; a file of your own under the same name is
+kept. `adrkit instructions` also offers to
 add the awareness section to `AGENTS.md` — in Chinese or English — when
 integrations are installed but `AGENTS.md` does not mention `adrkit`; an
 explicit `--tools none` opt-out stays quiet. The CLI never rewrites
@@ -21,7 +24,7 @@ explicit `--tools none` opt-out stays quiet. The CLI never rewrites
 | `adrkit reject <name> --reason <text>` | Record a declined proposal's anti-pattern in `rejected/` |
 | `adrkit archive <name> --reason <text>` | Retire implemented guidance to `archived/` |
 | `adrkit supersede <old> --by <new>` | Replace and archive a fully superseded implemented decision |
-| `adrkit delete <name>` | Remove a record that should never have existed; refuses while code cites it or other records reference it, archived records included |
+| `adrkit delete <name>` | Remove a record that should never have existed; refuses while code cites it or other records reference it, and applies the same checks to an archived record |
 | `adrkit list` | List records grouped by lifecycle |
 | `adrkit relevant [<path>... | --base <git-ref> | --staged]` | Retrieve scoped records for explicit paths, an exact base-to-working-tree change, or staged files; input modes are exclusive |
 | `adrkit show <name>` | Show a record's main content, omitting `## Deliberation`, by title, filename, slug, or ADR number |
@@ -46,9 +49,8 @@ omitting `--format`. To generate only the decision map, use
 `--format mermaid|dot|text|html`. The `--formal-only` filter requires `--map`; `--map` and `--record` are mutually exclusive. `--lang`
 applies to the full atlas, including explicit `--format html`.
 
-Breaking change: old `atlas --format <format>` map exports now require
-`--map`. A non-HTML format without an explicit map or record fails with a hint;
-HTML without `--map` generates the full atlas.
+A non-HTML format selects no object by itself: without an explicit `--map` or
+`--record` it fails with a hint. HTML without `--map` generates the full atlas.
 
 All three objects default to HTML. `atlas --record <name>` and
 `atlas --record <name> --format html` produce the same deliberation tree;
@@ -74,14 +76,23 @@ owner exists. `--tools claude` adds `.claude/` copies alongside the default
 `reject` validates the rejection's problem, proposal, and alternatives; it
 requires a reason but does not require an abandoned proposal's acceptance
 criteria or risks to be finished. Existing notes in those sections are kept.
+It applies the body-reference rule below as well and refuses a proposal whose
+prose names a decision that does not exist, so the rejection it writes passes
+`validate`. When another record in the tree fails to parse, the move still
+proceeds and its output says that body references were not checked.
 
 Repository-wide validation also checks `@adr <number>` citations in code and
 configuration files. The scan reads the files Git carries — tracked files plus
 untracked files no ignore rule excludes — and walks the directory only when Git
 cannot describe it, so an ignored build output or a local copy of another
-checkout is not read. A citation must name an implemented decision; when that
-decision declares `paths`, the citing file must match one of them. A citation
-to a missing, archived, or superseded decision
+checkout is not read. Only files with a source or configuration extension are
+read: `.ts .tsx .js .jsx .mjs .cjs`, `.py .go .rs .java .kt .kts .cs .rb .php`,
+`.c .h .cc .cpp .hpp .swift .scala`, `.sh .bash .zsh .ps1 .sql .proto`,
+`.tf .dart .lua .gradle .groovy`, `.clj .ex .exs .fs .fsx .vb .r .jl .zig .sol`,
+`.vue .svelte .astro`, and `.yml .yaml .toml .jsonc .json5`; a citation written
+in a file of any other extension is not checked. A citation must name an
+implemented decision; when that decision declares `paths`, the citing file must
+match one of them. A citation to a missing, archived, or superseded decision
 fails and names the line and, for a superseded decision, its successor. Markdown
 and the root `site/` documentation copy are not scanned, and citations are
 optional: only the ones that exist are checked.
@@ -89,9 +100,12 @@ optional: only the ones that exist are checked.
 `archive` and `supersede` apply the same rule before moving anything: while code
 still cites the decision they refuse, list each `path:line`, and leave the tree
 untouched, because the move would strand those citations and fail the very next
-`validate`. Repoint or remove the citations first. `supersede` also refuses a
-`--by` decision numbered lower than the record it replaces, since numbers follow
-creation order and a lower-numbered successor can only write a backwards chain.
+`validate`. Repoint or remove the citations first. The same commands refuse
+while a file the scan reads cannot be read, naming it: a citation can hide
+behind a read error, which `validate` fails on for the same reason. Restore
+access and re-run. `supersede` also refuses a `--by` decision numbered lower
+than the record it replaces, since numbers follow creation order and a
+lower-numbered successor can only write a backwards chain.
 
 `delete` removes a record that should never have existed — noise, a duplicate, a
 routine change recorded as a decision. It is not a lifecycle stage: `reject`
@@ -99,9 +113,12 @@ keeps a declined direction and `archive` retires guidance that once governed.
 `delete` applies the retirement rule to removal: while code cites the record
 it refuses with the `path:line` list, and while another record names the number
 in prose or `superseded-by` it refuses with the record list; update or remove
-the references first, then re-run. Archived records follow the same checks.
-It deletes a rejection only after printing that a rejection is durable and
-must be owned by another record first (ADR 20). Mentions it cannot verify —
+the references first, then re-run. An unreadable file that may carry a citation
+refuses the deletion the same way. Archived records follow the same checks.
+Deleting a rejection prints a note that a rejection is durable and leaves only
+when another record owns the warning it blocks (ADR 20), then deletes in the
+same run: there is no confirmation step, so make that check before running the
+command. Mentions it cannot verify —
 `AGENTS.md` and `adr/notes.md` — are reported as notes, never rewritten. Decision
 numbers form an append-only journal at `adr/.decision-sequence`: allocation and
 removal both append to it, so a removed number is never reallocated, not even
@@ -121,14 +138,17 @@ Per record, in every mode, including archived records.
   present, a real calendar date, and not after the status date.
 - `description`: required, non-empty, single-line text explaining when to read the record.
 - `paths` (when present): non-empty, repository-relative, forward slashes,
-  no `..`, no duplicates, every static directory anchor (or full literal
-  path) still exists in the repository, and spelled exactly as the repository
-  spells it — matching is case-sensitive on every platform.
+  no `..`, no leading `./`, no trailing `/`, no duplicates, every static
+  directory anchor (or full literal path) still exists in the repository, and
+  spelled exactly as the repository spells it — matching is case-sensitive on
+  every platform.
 - Sections: the required headings per status exist without duplicates, and
   every required section carries written content: `Problem`, `Decision`/
   `Proposal`, `Alternatives considered`, and `Consequences` for a decision;
   `Problem`, `Proposal`, `Alternatives considered`, `Acceptance criteria`,
-  and `Risks` for a proposal. HTML comments and fenced code do not count.
+  and `Risks` for a proposal. HTML comments and fenced code do not count, and
+  neither does markup on its own — an HTML tag or entity, a rule or a
+  blockquote marker: a required section needs a written word or digit.
 - Folder consistency: implemented records are `N-slug.md` with title
   `# ADR: N <title>`, matching numbers, `raised-by` and `decided-by`, and no
   proposal-era sections; proposals are dated `YYYY-MM-DD-slug.md`, unnumbered,
@@ -186,10 +206,11 @@ Every lifecycle move stages the target first and removes the source second:
 `archive` and `supersede` write the archived file, `implement` writes the
 numbered decision, and `reject` writes the rejected record. If source removal
 fails, the command removes the staged copy again, exits non-zero, and reports
-both paths and the underlying error. The source survives; the move is not
-half-completed, and re-running the command cannot allocate a second number for
-the same proposal. Fix the filesystem error and retry; the replacement in a
-supersession stays active.
+both paths and the underlying error. The source survives and the move is not
+half-completed: no second copy of the record is left behind. A retried
+`implement` takes the next number, because the failed attempt's number is
+already in the journal and is never reused. Fix the filesystem error and retry;
+the replacement in a supersession stays active.
 
 ## Scope retrieval for changes
 
@@ -208,8 +229,14 @@ root, and never expand Git file paths into directory walks. An empty diff is
 reported as no changed paths, not proof that no decisions apply. Git or invalid
 ref failures exit non-zero rather than returning an empty context.
 
-Explicit directory inputs search at most 2,000 files per directory argument,
-skipping `.git` and `node_modules`. Truncation or filesystem read errors retain
+Explicit directory inputs search at most 2,000 files per directory argument.
+Where Git can describe the repository, a directory is read as Git carries it —
+tracked files plus untracked files no ignore rule excludes — the same corpus
+`--base` uses and the citation scan reads (ADR 56), and the output's first line
+says so. An ignored file under the directory is therefore not searched, while
+asking for that file itself still matches. Without Git, or for a directory
+outside the ADR root, the search walks the filesystem, skipping `.git` and
+`node_modules`. Truncation or filesystem read errors retain
 acquired matches, name the diagnostic, and exit **1**; narrow the paths or resolve
 the error before relying on the result. A nonexistent explicit path remains a
 valid planned-file query. Malformed or unreadable active records fail retrieval;
@@ -244,3 +271,10 @@ The lock is removed on success or a handled error. If a process is forcibly
 terminated, confirm no writer for that number is running before deleting its
 leftover lock file and re-running. This protects decision-number writes only;
 run lifecycle commands one at a time.
+
+The journal is read before every allocation. When `adr/.decision-sequence`
+cannot be read, the command refuses instead of numbering from the surviving
+files alone, which could hand out a removed number. When the number cannot be
+appended to the journal, the record the command just wrote is removed again —
+or named for removal by hand if that fails — and a removal that cannot append
+leaves the record in place. Each error names the journal.

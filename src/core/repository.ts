@@ -9,7 +9,7 @@ import {
   rmSync,
   writeFileSync,
 } from 'node:fs';
-import { basename, dirname, join, posix, relative, resolve } from 'node:path';
+import { basename, dirname, join, posix, relative, resolve, sep } from 'node:path';
 import { ADR_DIR, CONFIG_FILE, configPath } from './config.js';
 import { decisionNumberFromFileName, parseAdrFile, type AdrFolder, type AdrRecord } from './adr.js';
 import { readRegularText } from './files.js';
@@ -109,15 +109,18 @@ another authoritative owner.
 
 A record earns its reading cost by vetoing work: it must name a future change
 it would stop that the code and tests would not stop anyway. A record that
-vetoes nothing is bookkeeping — delete it rather than archive it. Deletion
-always goes through adrkit delete, never by hand: the command refuses while
-code cites the record or another record references it, archived records
-included, so the repository stays valid after every deletion. Decision numbers
-form an append-only journal at adr/.decision-sequence: allocation and removal
-both append to it, so a removed number is never reallocated and deleting even
-the highest number cannot hand it to a later decision. Removing a rejection is
-a deliberate edit: its warning must be owned by another record first.
-Git history retains every removed record, as it retains every archived one.
+never vetoed a change is bookkeeping: delete it, never archive it.
+A record that once guided work and no longer does is archived, not deleted.
+Deletion is for records that should never have existed. Deletion always goes
+through adrkit delete, never by hand: the command refuses while code cites the
+record or another record references it.
+It applies the same checks to an archived record, so the repository stays
+valid after every deletion. Decision numbers form an append-only journal at
+adr/.decision-sequence: allocation and removal both append to it, so a removed
+number is never reallocated and deleting even the highest number cannot hand it
+to a later decision. Removing a rejection is a deliberate edit: its warning must
+be owned by another record first. Git history retains every removed record, as
+it retains every archived one.
 
 The canonical header includes status, date, and created: YYYY-MM-DD (the
 birth date, never re-stamped). Numbered records declare raised-by: human | agent
@@ -393,8 +396,15 @@ function readDecisionSequence(root: string): number[] {
   let text: string;
   try {
     text = readFileSync(decisionSequencePath(root), 'utf8');
-  } catch {
-    return [];
+  } catch (error) {
+    // Only an absent journal means no number event has happened yet. One that
+    // exists and cannot be read is not empty: reading it as empty would hand a
+    // removed number to the next decision, the very reuse ADR 48 rules out.
+    if ((error as NodeJS.ErrnoException).code === 'ENOENT') return [];
+    throw new Error(
+      `cannot read ${ADR_DIR}/${DECISION_SEQUENCE_FILE}: ${error instanceof Error ? error.message : String(error)}`,
+      { cause: error },
+    );
   }
   const numbers: number[] = [];
   for (const line of text.split(/\r?\n/)) {
@@ -528,7 +538,24 @@ export function writeNumberedRecordLocked(
   // A removed lifecycle folder is recreated on write.
   mkdirSync(dirname(path), { recursive: true });
   writeFileSync(path, content, { flag: 'wx' });
-  journalWrittenDecisionNumber(root, number);
+  try {
+    journalWrittenDecisionNumber(root, number);
+  } catch (error) {
+    // The file and its journal line are one write. This call created the file
+    // exclusively, so removing it leaves no orphan the command just reported
+    // as failed holding a number the journal does not know.
+    let outcome = 'the record was not kept';
+    try {
+      rmSync(path, { force: true });
+    } catch {
+      outcome = `the record ${relative(root, path).split(sep).join('/')} was left in place; remove it by hand`;
+    }
+    throw new Error(
+      `could not journal decision number ${number} in ${ADR_DIR}/${DECISION_SEQUENCE_FILE}; ` +
+        `${outcome}: ${error instanceof Error ? error.message : String(error)}`,
+      { cause: error },
+    );
+  }
   return path;
 }
 

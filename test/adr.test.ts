@@ -3,7 +3,7 @@ import { join } from 'node:path';
 import { tmpdir } from 'node:os';
 import { stringify } from 'yaml';
 import { afterAll, describe, expect, it } from 'vitest';
-import { FRONT_MATTER_ORDER, parseAdrFile, writtenHeadings, type AdrSection } from '../src/core/adr.js';
+import { FRONT_MATTER_ORDER, hasMeaningfulBody, parseAdrFile, writtenHeadings, type AdrSection } from '../src/core/adr.js';
 
 const tempDirs: string[] = [];
 
@@ -387,5 +387,26 @@ describe('renderAdr', () => {
     expect(
       text.startsWith('---\nstatus: proposed\ndate: 2026-08-19\n---\n\n# ADR: Use SQLite\n\n## Problem'),
     ).toBe(true);
+  });
+});
+
+describe('hasMeaningfulBody', () => {
+  it.each(['---', '***', '> ', '&nbsp;', '&#160;', '<br>', '<details>', '```js\nrun()\n```'])(
+    'does not count %j as written prose',
+    (body) => {
+      expect(hasMeaningfulBody(body, { proseOnly: true })).toBe(false);
+    },
+  );
+
+  it.each(['Real prose.', '42', '无', 'N/A', 'See <https://example.com>.', '`<div>` styled'])(
+    'counts %j as written prose',
+    (body) => {
+      expect(hasMeaningfulBody(body, { proseOnly: true })).toBe(true);
+    },
+  );
+
+  it('keeps counting visible markup when the question is whether a move would lose material', () => {
+    expect(hasMeaningfulBody('---')).toBe(true);
+    expect(hasMeaningfulBody('&nbsp;')).toBe(true);
   });
 });
