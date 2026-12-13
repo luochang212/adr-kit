@@ -174,6 +174,12 @@ export function section(record: AdrRecord, heading: string): string | undefined 
   return record.sections.find((candidate) => candidate.heading === heading)?.body;
 }
 
+/** An HTML tag or entity: markup that renders, but is not itself a written word. */
+const MARKUP_ONLY = /<\/?[a-zA-Z][a-zA-Z0-9-]*(?:\s[^<>]*)?\/?>|&[a-zA-Z][a-zA-Z0-9]*;|&#\d+;|&#x[\da-fA-F]+;/g;
+
+/** A letter or digit in any script: the least a line can carry and still say something. */
+const WRITTEN = /[\p{L}\p{N}]/u;
+
 /**
  * Text outside HTML comments. The scan walks `indexOf` from each `<!--` to the
  * next `-->` rather than matching a `[\s\S]*?` expression: a marker with no
@@ -187,15 +193,20 @@ export function section(record: AdrRecord, heading: string): string | undefined 
  * prose in its required sections, while a visible code example still counts as
  * content when deciding whether a lifecycle move would lose material (the
  * `introProse` warning). The two questions need different answers, so the
- * caller states which one it is asking.
+ * caller states which one it is asking. Under `proseOnly` a line also has to
+ * carry a word: a rule mark, an HTML tag, or an entity is visible in the file
+ * and still says nothing, so a section holding only those stays unwritten.
  */
 export function hasMeaningfulBody(
   body: string | undefined,
   options: { proseOnly?: boolean } = {},
 ): boolean {
   if (body === undefined) return false;
+  const proseOnly = options.proseOnly === true;
   for (const line of markdownLines(body)) {
-    if (options.proseOnly === true && line.code) continue;
+    // The tag body stops at the next angle bracket, so the scan stays linear
+    // on a line full of comparison signs.
+    if (proseOnly && (line.code || !WRITTEN.test(line.visible.replace(MARKUP_ONLY, '')))) continue;
     if (line.visible.trim().length > 0) return true;
   }
   return false;

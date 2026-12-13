@@ -1,7 +1,7 @@
 import { todayStamp } from '../core/adr.js';
 import { requireRoot } from '../core/config.js';
 import { formatIssues, validateRecord } from '../core/validate.js';
-import { citationsTo } from '../core/markers.js';
+import { scanCitationsTo, uncheckedCitationsRefusal } from '../core/markers.js';
 import { retireRecord } from '../core/retire.js';
 import { resolveRecordForRetirement } from '../core/repository.js';
 
@@ -26,13 +26,17 @@ export function archiveCommand(query: string, reason: string, cwd: string): stri
   // `adrkit validate` immediately after this command reported success. Refuse
   // before touching the tree, as `implement` refuses an unready proposal.
   if (record.number !== undefined) {
-    const citing = citationsTo(root, record.number);
+    const { sites: citing, unreadable } = scanCitationsTo(root, record.number);
     if (citing.length > 0) {
       throw new Error(
         `"${query}" is cited in code; update these citations before archiving:\n` +
           citing.map((site) => `  ${site.path}:${site.line}`).join('\n'),
       );
     }
+    // Validation fails on a file it cannot scan; passing over it here would
+    // let a citation hide behind a read error.
+    const unchecked = uncheckedCitationsRefusal(query, record.number, unreadable);
+    if (unchecked !== undefined) throw new Error(unchecked);
   }
   // One stamp for both fields: a second call can cross midnight and write a
   // record that immediately fails its own "archived matches date" invariant.

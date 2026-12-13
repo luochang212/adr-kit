@@ -1,7 +1,7 @@
 import { todayStamp } from '../core/adr.js';
 import { requireRoot } from '../core/config.js';
 import { formatIssues, validateRecord } from '../core/validate.js';
-import { citationsTo } from '../core/markers.js';
+import { scanCitationsTo, uncheckedCitationsRefusal } from '../core/markers.js';
 import { retireRecord } from '../core/retire.js';
 import { resolveRecord, resolveRecordForRetirement } from '../core/repository.js';
 
@@ -58,7 +58,7 @@ export function supersedeCommand(query: string, byQuery: string, cwd: string): s
   // repository cannot fail the next validate because of a command that
   // reported success.
   if (record.number !== undefined) {
-    const citing = citationsTo(root, record.number);
+    const { sites: citing, unreadable } = scanCitationsTo(root, record.number);
     if (citing.length > 0) {
       throw new Error(
         `"${query}" is cited in code; repoint these citations to ADR ${replacement.number} ` +
@@ -66,6 +66,10 @@ export function supersedeCommand(query: string, byQuery: string, cwd: string): s
           citing.map((site) => `  ${site.path}:${site.line}`).join('\n'),
       );
     }
+    // Validation fails on a file it cannot scan; passing over it here would
+    // let a citation hide behind a read error.
+    const unchecked = uncheckedCitationsRefusal(query, record.number, unreadable);
+    if (unchecked !== undefined) throw new Error(unchecked);
   }
   // Same one-stamp rule as archive: the two fields describe one moment.
   const stamp = todayStamp();

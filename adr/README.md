@@ -37,15 +37,18 @@ another authoritative owner.
 
 A record earns its reading cost by vetoing work: it must name a future change
 it would stop that the code and tests would not stop anyway. A record that
-vetoes nothing is bookkeeping — delete it rather than archive it. Deletion
-always goes through adrkit delete, never by hand: the command refuses while
-code cites the record or another record references it, archived records
-included, so the repository stays valid after every deletion. Decision numbers
-form an append-only journal at adr/.decision-sequence: allocation and removal
-both append to it, so a removed number is never reallocated and deleting even
-the highest number cannot hand it to a later decision. Removing a rejection is
-a deliberate edit: its warning must be owned by another record first.
-Git history retains every removed record, as it retains every archived one.
+never vetoed a change is bookkeeping: delete it, never archive it.
+A record that once guided work and no longer does is archived, not deleted.
+Deletion is for records that should never have existed. Deletion always goes
+through adrkit delete, never by hand: the command refuses while code cites the
+record or another record references it.
+It applies the same checks to an archived record, so the repository stays
+valid after every deletion. Decision numbers form an append-only journal at
+adr/.decision-sequence: allocation and removal both append to it, so a removed
+number is never reallocated and deleting even the highest number cannot hand it
+to a later decision. Removing a rejection is a deliberate edit: its warning must
+be owned by another record first. Git history retains every removed record, as
+it retains every archived one.
 
 The canonical header includes status, date, and created: YYYY-MM-DD (the
 birth date, never re-stamped). Numbered records declare raised-by: human | agent

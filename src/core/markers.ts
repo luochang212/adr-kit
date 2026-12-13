@@ -20,14 +20,21 @@ import type { ValidationIssue } from './validate.js';
  */
 const CITATION = /@adr\s+(\d+(?:\s*,\s*\d+)*)\b/gi;
 
-/** Code and configuration only: a prose example is not a citation. */
-const SCANNED_EXTENSIONS = new Set([
+/**
+ * Code and configuration only: a prose example is not a citation. The list is
+ * a whitelist — a citation in any other file type is never checked — so both
+ * CLI references print it in full, and a test holds the copies together.
+ */
+export const SCANNED_EXTENSIONS: ReadonlySet<string> = new Set([
   '.ts', '.tsx', '.js', '.jsx', '.mjs', '.cjs',
   '.py', '.go', '.rs', '.java', '.kt', '.kts', '.cs', '.rb', '.php',
   '.c', '.h', '.cc', '.cpp', '.hpp', '.swift', '.scala',
-  '.sh', '.bash', '.zsh', '.sql', '.proto',
+  '.sh', '.bash', '.zsh', '.ps1', '.sql', '.proto',
+  '.tf', '.dart', '.lua', '.gradle', '.groovy',
+  '.clj', '.ex', '.exs', '.fs', '.fsx', '.vb', '.r', '.jl', '.zig', '.sol',
   '.vue', '.svelte', '.astro',
-  '.yml', '.yaml', '.toml',
+  // JSON itself has no comments; these two carry citations in comments.
+  '.yml', '.yaml', '.toml', '.jsonc', '.json5',
 ]);
 
 /** Dependency and build trees never carry the repository's own citations. */
@@ -123,35 +130,79 @@ export interface CitationSite {
   line: number;
 }
 
+/** A scanned file the lookup could not read: a citation in it is neither found nor ruled out. */
+export interface UnreadableCitationFile {
+  path: string;
+  message: string;
+}
+
+export interface CitationLookup {
+  sites: CitationSite[];
+  unreadable: UnreadableCitationFile[];
+}
+
 /**
- * Every file and line that cites `number`. A lifecycle command reads this
- * before retiring a decision: moving the record would strand each of these
- * citations, which the next validation would then report. Reading the same
- * corpus as validation is what makes the refusal and that report agree.
+ * Every file and line that cites `number`, and every scanned file that could
+ * not be read. A lifecycle command reads this before retiring a decision:
+ * moving the record would strand each of these citations, which the next
+ * validation would then report. Reading the same corpus as validation is
+ * what makes the refusal and that report agree — and validation fails on a
+ * file it cannot read, so a removal reports one instead of passing over it.
  * `readFile` swaps the byte source — the pre-commit hook reads index blobs so
  * the check judges the commit's world, not the worktree's.
  */
-export function citationsTo(
+export function scanCitationsTo(
   root: string,
   number: number,
   readFile: (file: string) => string | undefined = readText,
-): CitationSite[] {
-  const sites: CitationSite[] = [];
+): CitationLookup {
+  const lookup: CitationLookup = { sites: [], unreadable: [] };
   for (const file of scannedFiles(root, [])) {
     let text: string | undefined;
     try {
       text = readFile(file);
-    } catch {
+    } catch (error) {
+      lookup.unreadable.push({
+        path: relative(root, file).split(sep).join('/'),
+        message: error instanceof Error ? error.message : String(error),
+      });
       continue;
     }
     if (text === undefined) continue;
     for (const citation of findCitations(text)) {
       if (citation.numbers.includes(number)) {
-        sites.push({ path: relative(root, file).split(sep).join('/'), line: citation.line });
+        lookup.sites.push({ path: relative(root, file).split(sep).join('/'), line: citation.line });
       }
     }
   }
-  return sites.sort((a, b) => a.path.localeCompare(b.path) || a.line - b.line);
+  lookup.sites.sort((a, b) => a.path.localeCompare(b.path) || a.line - b.line);
+  lookup.unreadable.sort((a, b) => a.path.localeCompare(b.path));
+  return lookup;
+}
+
+/** The citing sites alone, for a reader that treats an unreadable file as carrying none. */
+export function citationsTo(
+  root: string,
+  number: number,
+  readFile: (file: string) => string | undefined = readText,
+): CitationSite[] {
+  return scanCitationsTo(root, number, readFile).sites;
+}
+
+/**
+ * The refusal for a removal whose citation check is incomplete, or undefined
+ * when every scanned file was read. Skipping an unreadable file is how a
+ * retirement strands a citation its own gate cannot see.
+ */
+export function uncheckedCitationsRefusal(
+  query: string,
+  number: number,
+  unreadable: readonly UnreadableCitationFile[],
+): string | undefined {
+  if (unreadable.length === 0) return undefined;
+  return `"${query}" cannot be checked for code citations: these files could not be read, ` +
+    `and any of them may still cite ADR ${number}. Resolve the read error and run again:\n` +
+    unreadable.map((file) => `  ${file.path}: ${file.message}`).join('\n');
 }
 
 /**

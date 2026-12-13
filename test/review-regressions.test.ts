@@ -6,10 +6,13 @@ import { initRepository, listRecords } from '../src/core/repository.js';
 import { todayStamp, visibleRecordText, writtenHeadings } from '../src/core/adr.js';
 import { buildDecisionGraph } from '../src/core/graph.js';
 import { archiveCommand } from '../src/commands/archive.js';
+import { deleteCommand } from '../src/commands/delete.js';
+import { supersedeCommand } from '../src/commands/supersede.js';
 import { retireRecord } from '../src/core/retire.js';
 import { implementCommand } from '../src/commands/implement.js';
 import { instructionsCommand } from '../src/commands/instructions.js';
 import { rejectCommand } from '../src/commands/reject.js';
+import { recordCommand } from '../src/commands/record.js';
 import { relevantCommand } from '../src/commands/relevant.js';
 import { validateCommand } from '../src/commands/validate.js';
 
@@ -17,7 +20,7 @@ vi.mock('node:fs', async (importOriginal) => {
   const original = await importOriginal<typeof fs>();
   return { ...original, writeFileSync: vi.fn(original.writeFileSync), readFileSync: vi.fn(original.readFileSync),
     renameSync: vi.fn(original.renameSync), readdirSync: vi.fn(original.readdirSync),
-    rmSync: vi.fn(original.rmSync) };
+    rmSync: vi.fn(original.rmSync), appendFileSync: vi.fn(original.appendFileSync) };
 });
 const actualFs = await vi.importActual<typeof fs>('node:fs');
 const roots: string[] = [];
@@ -41,6 +44,7 @@ afterEach(() => {
   vi.mocked(fs.renameSync).mockReset().mockImplementation(actualFs.renameSync);
   vi.mocked(fs.readdirSync).mockReset().mockImplementation(actualFs.readdirSync);
   vi.mocked(fs.rmSync).mockReset().mockImplementation(actualFs.rmSync);
+  vi.mocked(fs.appendFileSync).mockReset().mockImplementation(actualFs.appendFileSync);
   for (const root of roots.splice(0)) fs.rmSync(root, { recursive: true, force: true });
 });
 
@@ -172,6 +176,19 @@ describe('movement gates and staged rollback', () => {
     );
     expect(fs.readdirSync(join(root, 'adr/rejected'))).toEqual(['.gitkeep']);
     expect(fs.existsSync(path)).toBe(true);
+  });
+
+  it('removes a decision whose number could not be journaled', () => {
+    // The record file and its journal line are one write. A file left behind
+    // by a failed journal append would be an orphan the command just reported
+    // as failed, holding a number the journal does not know.
+    const root = repo();
+    vi.mocked(fs.appendFileSync).mockImplementation((name, ...args) => {
+      if (String(name).endsWith('.decision-sequence')) throw new Error('EACCES appending the journal');
+      return actualFs.appendFileSync(name, ...args);
+    });
+    expect(() => recordCommand('Choice', root, 'human', 'human')).toThrow(/could not journal decision number 1/);
+    expect(fs.readdirSync(join(root, 'adr/implemented'))).toEqual(['.gitkeep']);
   });
 
   it('rolls the staged archived record back when the implemented source cannot be removed', () => {
@@ -328,6 +345,28 @@ describe('comments beginning on section headings', () => {
   });
 });
 
+describe('citation preflight', () => {
+  it('refuses a removal while a file that may cite the decision cannot be read', () => {
+    // `validate` fails on a file it cannot scan. A removal that skipped the
+    // same file would report success over a citation its own gate cannot rule
+    // out — the disagreement ADR 46 closed for the readable corpus.
+    const root = repo(); const record = putDecision(root, 1); putDecision(root, 2);
+    fs.mkdirSync(join(root, 'src'));
+    const source = join(root, 'src', 'citer.ts');
+    // Assembled from parts: this file is scanned by the check it exercises.
+    fs.writeFileSync(source, `// @${'adr'} 1\n`);
+    vi.mocked(fs.readFileSync).mockImplementation((name, ...args) => {
+      if (String(name) === source) throw new Error('EACCES: permission denied, read');
+      return actualFs.readFileSync(name, ...args);
+    });
+    const refusal = /cannot be checked for code citations[\s\S]*src\/citer\.ts: EACCES: permission denied/;
+    expect(() => archiveCommand('1', 'no longer needed', root)).toThrow(refusal);
+    expect(() => supersedeCommand('1', '2', root)).toThrow(refusal);
+    expect(() => deleteCommand('1', root)).toThrow(refusal);
+    expect(fs.existsSync(record)).toBe(true);
+  });
+});
+
 describe('corrupt-tree resolution', () => {
   const corrupt = (root: string): void => {
     fs.writeFileSync(join(root, 'adr/implemented/9-broken.md'), 'not a record\n');
@@ -339,6 +378,17 @@ describe('corrupt-tree resolution', () => {
     const root = repo(); putProposal(root); corrupt(root);
     const output = rejectCommand('choice', 'no longer wanted', root);
     expect(output).toContain('rejected adr/proposed/2026-10-20-choice.md as adr/rejected/2026-10-20-choice.md');
+  });
+
+  it('says when a rejection in a corrupt tree could not check body references', () => {
+    // Resolution tolerates the corrupt sibling, but the reference gate needs
+    // the whole inventory: a check silently switched off is worse than a
+    // rejection that names what it did not verify.
+    const root = repo(); const path = putProposal(root); corrupt(root);
+    fs.writeFileSync(path, fs.readFileSync(path, 'utf8').replace('Storage.', 'Storage, unlike ADR 99.'));
+    const output = rejectCommand('choice', 'no longer wanted', root);
+    expect(output).toContain('rejected adr/proposed/2026-10-20-choice.md as adr/rejected/2026-10-20-choice.md');
+    expect(output).toContain('body references were not checked');
   });
 
   it('still refuses a promotion in a corrupt tree, naming the corrupt record', () => {

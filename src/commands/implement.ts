@@ -90,9 +90,10 @@ export function implementCommand(
       // the staged decision is that move's result, not ours to roll back.
       return `implemented adr/proposed/${proposal.fileName} as adr/implemented/${fileName}`;
     }
-    // The staged decision is rolled back so re-running the command cannot
-    // allocate a second number for the same proposal; the proposal itself is
-    // untouched. Same boundary retireRecord holds for archive and supersede.
+    // The staged decision is rolled back so the proposal does not end up with
+    // two decisions: the number this attempt took is already journaled, so a
+    // retry allocates the next one. The proposal itself is untouched. Same
+    // boundary retireRecord holds for archive and supersede.
     // Roll back only bytes this call staged: a concurrent move may have
     // staged its own record under the same name after ours.
     try {

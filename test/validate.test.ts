@@ -1286,6 +1286,18 @@ describe('paths scope validation', () => {
     expect(result.output).toContain('path "src/" must not end with "/"; use "src/**"');
   });
 
+  it('rejects a leading "./" that would match nothing', () => {
+    const root = makeRepo();
+    mkdirSync(join(root, 'src'));
+    writeFileSync(
+      join(folderPath(root, 'implemented'), '1-dir.md'),
+      decision('1 Dir', { ...ACCEPTED, paths: '["./src/**"]' }),
+    );
+    const result = validateCommand(root);
+    expect(result.valid).toBe(false);
+    expect(result.output).toContain('path "./src/**" must not start with "./"; write "src/**"');
+  });
+
   it('accepts a scope with no checkable literal head', () => {
     const root = makeRepo();
     writeFileSync(
@@ -1351,6 +1363,18 @@ describe('paths scope validation', () => {
 // tests green. Each case asserts the exact message, per the doctrine that
 // validation failures are success signals.
 describe('rule coverage pins', () => {
+  it('fails required sections that hold only markup', () => {
+    const root = makeRepo();
+    proposeCommand('Thin content', root);
+    const path = join(folderPath(root, 'proposed'), listProposals(root)[0]!.fileName);
+    writeFileSync(path, readFileSync(path, 'utf8')
+      .replace('<!-- What problem or opportunity does this decision address? Why now? -->', '---')
+      .replace(/## Proposal\n\n<!--[\s\S]*?-->/, '## Proposal\n\n&nbsp;'));
+    const output = validateCommand(root).output;
+    expect(output).toContain('section "## Problem" must contain written content');
+    expect(output).toContain('section "## Proposal" must contain written content');
+  });
+
   it('fails an unshipped proposal whose title carries an ADR number', () => {
     const root = makeRepo();
     proposeCommand('Numbered intent', root);
