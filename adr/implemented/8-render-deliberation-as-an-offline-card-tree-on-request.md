@@ -71,6 +71,10 @@ through a separate `adrkit-visualize` skill; the CLI itself never opens a
 browser. The rendering, the annotated grammar, and the on-request rule above
 are unchanged.
 
+**Amended by ADR 36:** `--diagram` is removed; this record's card tree runs as
+`atlas --record <name>`, HTML by default. The rendering, the annotated grammar,
+and the on-request rule above are unchanged.
+
 ## Deliberation
 
 - Make grilling decisions readable as a tree [settled]

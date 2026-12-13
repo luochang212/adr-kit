@@ -6,11 +6,12 @@ workflow that drives the `adrkit` binary.
 Install into any skills-compatible agent by copying the `adrkit-*/`
 directories, or read them as the agent instructions for the matching command.
 
-The init skill also guides the agent to add the task-start reading rule to
-project instructions. See [Read decisions before coding](../docs/workflow.md#read-decisions-before-coding).
-Existing projects should run `adrkit update` and add that rule to their agent
-instruction file; installing workflow skills alone does not establish a
-reading step for ordinary coding tasks.
+The init skill also offers an `AGENTS.md` awareness section, in the
+repository's language, pasted only with the user's agreement: it names the
+commands without prescribing when to run them. The reading posture lives in
+the `adrkit-propose`, `adrkit-record`, and `adrkit-review` skills; see
+[Read decisions before coding](../docs/workflow.md#read-decisions-before-coding).
+Existing projects should run `adrkit update` to refresh installed skills.
 
 ## Editing workflow skills
 

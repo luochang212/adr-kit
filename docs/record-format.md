@@ -7,7 +7,7 @@ ADR Kit stores Markdown with YAML front matter in four lifecycle directories:
 | `adr/proposed/` | `proposed` | `YYYY-MM-DD-slug.md` | Unshipped proposal |
 | `adr/implemented/` | `implemented` | `N-slug.md` | Shipped, active decision |
 | `adr/rejected/` | `rejected` | `YYYY-MM-DD-slug.md` | Declined proposal (anti-pattern memory) |
-| `adr/archived/` | `implemented` or `superseded` | `N-slug.md` | Frozen history |
+| `adr/archived/` | `implemented` or `superseded` | `N-slug.md` | Retired history |
 
 The canonical front matter order is `status`, `date`, `description`, `raised-by`,
 `decided-by`, `created`, `superseded-by`, `reason`,
@@ -53,12 +53,15 @@ are literal text. Before removing a proposal, `implement` validates the generate
 decision and refuses collisions with its canonical sections.
 
 Every required section must contain written prose outside HTML comments and
-fenced examples. In particular, `Consequences` is required content in both
+fenced examples; markup on its own — an HTML tag or entity, a horizontal rule,
+a blockquote marker — is not prose. In particular, `Consequences` is required
+content in both
 implemented and archived decisions, and `Acceptance criteria` and `Risks` are
 required content in proposals. This tightens validation after 0.29.0: existing
 empty sections need author input, not placeholder text or a mechanical rewrite.
 Run `adrkit validate --all`; explain any archived edits in their commit.
-`reject` checks the rejected record's requirements, so it does not require
+`reject` checks the rejected record's requirements and body references, so it
+does not require
 acceptance criteria or risks to be completed. It preserves any such sections
 already present, including unfinished notes.
 
@@ -102,7 +105,9 @@ not full-text search. The field survives every lifecycle move and the
 proposal-to-decision promotion. `adrkit validate` rejects an empty or
 duplicate entry, an absolute path, a `..` segment, a backslash, a trailing
 slash (a directory scope is `src/**`; `src/` matches only the literal name,
-so it would validate and then never match a file), and an entry whose static
+so it would validate and then never match a file), a leading `./` (entries
+are repository-relative; `./src/**` validates and then never matches), and
+an entry whose static
 directory anchor does not exist in the repository
 (the complete directory components before the first wildcard, or the full
 literal path when there is no wildcard; `src/cli*.ts` checks `src`). This is the drift check that fails a scope stranded by
@@ -117,6 +122,8 @@ directory only when Git cannot describe it, so an ignored tree is neither a
 place a citation is checked nor a place it can fail validation. `archive` and
 `supersede` refuse while a citation still names the decision, listing each
 `path:line`: the move would strand the citation that this same rule rejects.
+They refuse as well while a file the scan reads cannot be read, naming it,
+because a citation can hide behind the read error.
 
 ## Archived history
 

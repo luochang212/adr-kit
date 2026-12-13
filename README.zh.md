@@ -69,7 +69,7 @@ adr/
 └── archived/       # 保留编号，已退役历史
 ```
 
-未提交的提案只是本地工作树草稿；Git 提交后成为共享提案，不另设 `.drafts/`。讨论已定方向但尚未交付时仍在 `proposed/`。正式否决用 `adrkit reject --reason` 记为稳定的反例终态：保留它，只有当另一条记录接管了它挡住的错误时才移除（否决记录无编号，因此移除一条多余的否决不会腾出可复用的编号）。完整替代用 `adrkit supersede --by` 并自动归档旧记录；当现状已有其他权威来源、原决策不再指导未来时，可用 `adrkit archive --reason` 归档。不要按年龄或配额归档； 一条本不该存在的记录——噪声、重复、把常规修改误记成决策、重评后退役的记账条目——用 `adrkit delete` 删除：代码仍在引用或其他记录仍提及它时命令会拒绝执行，归档记录同样受此检查。部分替代仍保留有效的现行记录。两次转移都把归档记录当作普通的 Git 跟踪历史；既没有封存仪式，也没有单独的封存清单。`adrkit validate` 像检查其他记录一样检查它，后续修改由 Git 记录。
+未提交的提案只是本地工作树草稿；Git 提交后成为共享提案，不另设 `.drafts/`。讨论已定方向但尚未交付时仍在 `proposed/`。正式否决用 `adrkit reject --reason` 记为稳定的反例终态：保留它，只有当另一条记录接管了它挡住的错误时才移除（否决记录无编号，因此移除一条多余的否决不会腾出可复用的编号）。完整替代用 `adrkit supersede --by` 并自动归档旧记录；当现状已有其他权威来源、原决策不再指导未来时，可用 `adrkit archive --reason` 归档。不要按年龄或配额归档；一条本不该存在的记录——噪声、重复、把常规修改误记成决策、重评后退役的记账条目——用 `adrkit delete` 删除：代码仍在引用或其他记录仍提及它时命令会拒绝执行，归档记录同样受此检查。部分替代仍保留有效的现行记录。两次转移都把归档记录当作普通的 Git 跟踪历史；既没有封存仪式，也没有单独的封存清单。`adrkit validate` 像检查其他记录一样检查它，后续修改由 Git 记录。
 
 ## 告诉 Agent
 
@@ -150,7 +150,7 @@ adrkit help
 ---
 status: implemented
 date: 2026-09-25
-description: Read when changing session persistence or database deployment constraints.
+description: 修改会话持久化或数据库部署约束时阅读。
 raised-by: human
 decided-by: human
 created: 2026-09-24
@@ -175,9 +175,9 @@ created: 2026-09-24
 ...
 ```
 
-提案按日期命名，使用 `Problem`、`Proposal`、`Alternatives considered`、`Acceptance criteria`、`Risks`。`date` 在每次生命周期转移时由 CLI 写入；`created` 保留创建日期。`raised-by` 与 `decided-by` 分别声明谁提出、谁定下已交付选择，不表示谁运行命令或批准部署。CLI 不能验证交付或来源。`description` 是必填的单行描述，说明什么情况下值得阅读；标题说明选择，描述帮助判断适用性。可选 `paths: [src/core/**]` 把记录限定到它管辖的文件：仓库相对路径 glob，`**` 跨目录、`*` 不跨目录、`?` 匹配单字符。`adrkit relevant <path>...` 按阅读姿态列出管辖某文件或目录的记录；范围检索不是全文搜索，没有 `paths` 的记录永不匹配。`adrkit validate` 检查全部四个目录、拒绝目录之外的记录，并要求每个条目的静态目录锚点（无通配符时为完整路径）存在，重命名后校验会失败，范围不会悄悄悬空。尾斜杠也会被拒绝：`src/` 能通过校验却永不命中文件，目录范围请写 `src/**`。归档记录也是普通记录：同样适用格式、路径与引用校验，之后的格式迁移就是一次普通的 Git 提交。新模板未填完时按预期失败。
+提案按日期命名，使用 `Problem`、`Proposal`、`Alternatives considered`、`Acceptance criteria`、`Risks`。`date` 在每次生命周期转移时由 CLI 写入；`created` 保留创建日期。`raised-by` 与 `decided-by` 分别声明谁提出、谁定下已交付选择，不表示谁运行命令或批准部署。CLI 不能验证交付或来源。`description` 是必填的单行描述，说明什么情况下值得阅读；标题说明选择，描述帮助判断适用性。可选 `paths: [src/core/**]` 把记录限定到它管辖的文件：仓库相对路径 glob，`**` 跨目录、`*` 不跨目录、`?` 匹配单字符。`adrkit relevant <path>...` 按阅读姿态列出管辖某文件或目录的记录；范围检索不是全文搜索，没有 `paths` 的记录永不匹配。`adrkit validate` 检查全部四个目录、拒绝目录之外的记录，并要求每个条目的静态目录锚点（无通配符时为完整路径）存在，重命名后校验会失败，范围不会悄悄悬空。尾斜杠与开头的 `./` 也会被拒绝：`src/` 和 `./src/**` 能通过校验却永不命中文件，目录范围请写 `src/**`。归档记录也是普通记录：同样适用格式、路径与引用校验，之后的格式迁移就是一次普通的 Git 提交。新模板未填完时按预期失败；必备小节只有标记——HTML 标签或实体、分隔线、引用符——视同为空。
 
-`adrkit implement` 会把提案的 `## Acceptance criteria` 与 `## Risks` 折叠为 `## Consequences` 下的现在时 `### Verification` 与 `### Trade-offs`；implemented 记录不得在 Consequences 下保留旧 H3 标题。CLI 不能改写正文，因此折叠时会输出提醒。后续决策的修订收录在 `## Consequences` 末尾的 `### Later changes` 小节，每条以 `**Amended by ADR N:**` 开头；`adrkit validate` 校验该形式。
+`adrkit implement` 会把提案的 `## Acceptance criteria` 与 `## Risks` 原样折叠为 `## Consequences` 下的 `### Verification` 与 `### Trade-offs`；implemented 记录不得在 Consequences 下保留旧 H3 标题。CLI 不能改写正文，因此折叠时会输出提醒：带过去的文字读起来仍像提案，需要改写为现在时的已交付事实。后续决策的修订收录在 `## Consequences` 末尾的 `### Later changes` 小节，每条以 `**Amended by ADR N:**` 开头；`adrkit validate` 校验该形式。
 
 implemented 记录可以更新路径、符号、默认值等已交付事实，但不可悄悄重写选择或理由。实现自由范围内的变化若未使实际陈述失真就无需同步；被记录的选择改变应新建记录并建立关系。完整替代写入 `superseded-by: N`，旧记录移入 `archived/`；归档记录保持编号，只作历史参考。决策地图包含编号历史，可选 `## Deliberation` 附录保留 deliberation tree。
 
@@ -202,7 +202,7 @@ export function scope() { /* ... */ }
 
 ## 稳定性
 
-ADR Kit 尚未稳定，且有意破坏：版本可能变更记录格式或命令面，不承诺前向兼容。旧版本写下的记录不保证继续通过校验，也不是每次破坏都有机械迁移方案。升级是受支持的路径：先 `adrkit update`，再在仓库运行 `adrkit validate --all`，校验错误会指出变化所在；归档记录只通过有意且说明原因的提交修改。各版本升级说明见[升级指南](docs/zh/upgrading.md)，全部变更见[更新日志](CHANGELOG.md)。
+ADR Kit 尚未稳定，且有意破坏：版本可能变更记录格式或命令面，不承诺前向兼容。旧版本写下的记录不保证继续通过校验，也不是每次破坏都有机械迁移方案。升级是受支持的路径：先 `adrkit update`，再在仓库运行 `adrkit validate --all`，校验错误会指出变化所在；归档记录只通过有意且说明原因的提交修改。逐项升级说明见[升级指南](docs/zh/upgrading.md)，全部变更及其所属版本见[更新日志](CHANGELOG.md)。
 
 ## 灵感来源
 
