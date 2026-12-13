@@ -10,6 +10,7 @@ import {
   parseTools,
   parseWorkflows,
   removeToolIntegrations,
+  removeRetiredWorkflowIntegrations,
   removeWorkflowIntegrations,
   staleIntegrationKeys,
   standingOrdersNote,
@@ -30,6 +31,8 @@ export function updateCommand(cwd: string, toolsValue?: string, workflowsValue?:
     workflowsValue ?? (config.workflows === undefined ? undefined : config.workflows.join(','));
   const workflows = parseWorkflows(workflowsArg);
   const removed = removeToolIntegrations(root, staleIntegrationKeys(tools));
+  // Retired workflows are junk in every target, selected or not.
+  const retired = removeRetiredWorkflowIntegrations(root);
   removeWorkflowIntegrations(root, tools, workflows);
   writeToolsConfig(root, tools);
   if (workflowsArg !== undefined) writeWorkflowsConfig(root, workflows);
@@ -38,6 +41,9 @@ export function updateCommand(cwd: string, toolsValue?: string, workflowsValue?:
   const lines = [`updated AI tool integrations at ${root}`];
   if (removed.length > 0) {
     lines.push(`  removed integrations for: ${removed.join(', ')}`);
+  }
+  if (retired.length > 0) {
+    lines.push(`  removed retired integrations for: ${retired.join(', ')}`);
   }
   lines.push(...integrationSummary(root, integrations));
   const note = standingOrdersNote(root, integrations);
