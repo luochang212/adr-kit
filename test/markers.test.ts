@@ -1,7 +1,7 @@
 import { execFileSync } from 'node:child_process';
 import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
-import { dirname, join } from 'node:path';
+import { dirname, join, sep } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { afterEach, describe, expect, it } from 'vitest';
 import { initCommand } from '../src/commands/init.js';
@@ -234,7 +234,10 @@ describe('citation validation', () => {
     for (const file of files) writeSource(root, file, `${cite(99)}\n`);
     const messages = citationMessages(root);
     for (const file of files) {
-      expect(messages, file).toContain(`${file}: line 1: cites ADR 99, which does not exist`);
+      // Validation spells issue paths with the platform separator, as the CLI
+      // does everywhere it names a file; the fixture writes POSIX spelling.
+      const shown = file.split('/').join(sep);
+      expect(messages, file).toContain(`${shown}: line 1: cites ADR 99, which does not exist`);
     }
   });
 
