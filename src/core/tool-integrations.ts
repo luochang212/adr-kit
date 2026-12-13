@@ -379,6 +379,14 @@ export const WORKFLOW_NAMES: string[] = WORKFLOWS.map((workflow) =>
 );
 
 /**
+ * Workflows an earlier release installed and a later one retired. They are no
+ * longer in `WORKFLOWS`, so pruning deselected workflows never visits their
+ * files, and a skill left behind keeps telling an agent to run commands that
+ * no longer exist. `adrkit update` removes what it finds under these names.
+ */
+const RETIRED_WORKFLOWS: readonly string[] = ['adrkit-accept', 'adrkit-decide'];
+
+/**
  * Resolve a comma-separated workflow selection to bare names in canonical
  * order. Absent flag or `all` means every workflow; each entry may carry the
  * `adrkit-` prefix. Unknown names and an empty selection are errors: a
@@ -581,6 +589,33 @@ export function removeToolIntegrations(root: string, keys: string[]): string[] {
     removeEmptyDir(dirname(join(root, dirs.commands)));
     if (dirs.skills !== undefined) removeEmptyDir(dirname(join(root, dirs.skills)));
     if (hadFiles) removed.push(key);
+  }
+  return removed;
+}
+
+/**
+ * Remove the files a retired workflow left inside every target. Only the
+ * tool's own files go — the command file and the skill's SKILL.md — so a file
+ * of the user's under the same name survives, and with it the folder. Returns
+ * the retired names that had files, in the order they were found.
+ */
+export function removeRetiredWorkflowIntegrations(root: string): string[] {
+  const removed: string[] = [];
+  for (const dirs of Object.values(TARGET_DIRS)) {
+    for (const name of RETIRED_WORKFLOWS) {
+      const commandPath = join(root, dirs.commands, `${name}.md`);
+      const skillPath = dirs.skills === undefined ? undefined : join(root, dirs.skills, name, 'SKILL.md');
+      const hadFiles = existsSync(commandPath) || (skillPath !== undefined && existsSync(skillPath));
+      if (!hadFiles) continue;
+      if (existsSync(commandPath)) rmSync(commandPath);
+      if (skillPath !== undefined && existsSync(skillPath)) {
+        rmSync(skillPath);
+        removeEmptyDir(dirname(skillPath));
+      }
+      if (!removed.includes(name)) removed.push(name);
+    }
+    removeEmptyDir(join(root, dirs.commands));
+    if (dirs.skills !== undefined) removeEmptyDir(join(root, dirs.skills));
   }
   return removed;
 }

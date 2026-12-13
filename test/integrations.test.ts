@@ -1,6 +1,6 @@
 import { chmodSync, existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { execFileSync, spawnSync } from 'node:child_process';
-import { join } from 'node:path';
+import { dirname, join } from 'node:path';
 import { tmpdir } from 'node:os';
 import { fileURLToPath } from 'node:url';
 import { afterEach, describe, expect, it } from 'vitest';
@@ -225,6 +225,39 @@ describe('initCommand tool integrations', () => {
     }
     expect(readFileSync(userFile, 'utf8')).toBe('user-owned');
     expect(existsSync(join(root, '.claude/skills/adrkit-visualize'))).toBe(false);
+  });
+
+  it('removes the files of retired workflows and reports them', () => {
+    const root = makeTarget();
+    initCommand(root, 'claude');
+    // Releases before the four-stage lifecycle installed these two. Their
+    // skills still tell an agent to run commands that no longer exist, and an
+    // update that only prunes deselected workflows never visits them.
+    for (const target of ['.agents', '.claude']) {
+      const retired = join(root, target, 'skills/adrkit-decide');
+      mkdirSync(retired, { recursive: true });
+      writeFileSync(join(retired, 'SKILL.md'), '---\nname: adrkit-decide\n---\n');
+      writeFileSync(join(root, target, 'commands/adrkit-decide.md'), '---\ndescription: decide\n---\n');
+    }
+    writeFileSync(join(root, '.agents/commands/adrkit-accept.md'), '---\ndescription: accept\n---\n');
+    // A file of the user's own under a retired name survives, and so does its folder;
+    // the same name outside the integration targets is none of the tool's business.
+    const kept = join(root, '.claude/skills/adrkit-decide/notes.txt');
+    writeFileSync(kept, 'user-owned');
+    const outside = join(root, 'skills/adrkit-decide/SKILL.md');
+    mkdirSync(dirname(outside), { recursive: true });
+    writeFileSync(outside, 'user-owned');
+
+    const output = updateCommand(root);
+    for (const target of ['.agents', '.claude']) {
+      expect(existsSync(join(root, target, 'commands/adrkit-decide.md'))).toBe(false);
+      expect(existsSync(join(root, target, 'skills/adrkit-decide/SKILL.md'))).toBe(false);
+    }
+    expect(existsSync(join(root, '.agents/skills/adrkit-decide'))).toBe(false);
+    expect(existsSync(join(root, '.agents/commands/adrkit-accept.md'))).toBe(false);
+    expect(readFileSync(kept, 'utf8')).toBe('user-owned');
+    expect(readFileSync(outside, 'utf8')).toBe('user-owned');
+    expect(output).toContain('removed retired integrations for: adrkit-accept, adrkit-decide');
   });
 
   it('does not install visualization resources when another workflow is selected', () => {
