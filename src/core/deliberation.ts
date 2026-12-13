@@ -63,27 +63,33 @@ function splitReason(raw: string): { content: string; reason?: string } {
 }
 
 /**
- * Parse one bullet in grammar order: the reason on the first separator, then a
- * trailing `(recommended)`, then a trailing `[status]`. Only the trailing
+ * Parse one bullet in grammar order: the reason on the first separator, then
+ * a trailing `(recommended)`, then a trailing `[status]`. Only the trailing
  * position is a marker, so a bracketed state word inside prose stays text.
+ * The two markers are stripped in two passes so their order does not decide
+ * what a node means: `(recommended) [rejected]` names the same option as
+ * `[rejected] (recommended)`, and reading one order silently dropped the
+ * recommendation — and with it the override it would have shown.
  */
 function parseNodeText(raw: string): ParsedNode | undefined {
   const split = splitReason(raw);
   let content = split.content;
   const reason = split.reason;
   let recommended: boolean | undefined;
-  if (RECOMMENDED.test(content)) {
-    recommended = true;
-    content = content.replace(RECOMMENDED, '').trimEnd();
-  }
   let status: DeliberationStatus | undefined;
-  const statusMatch = content.match(STATUS);
-  if (statusMatch !== null && statusMatch.index !== undefined) {
-    status = statusMatch[1]!.toLowerCase() as DeliberationStatus;
-    // Remove only the token: a trailing parenthetical stays in the text, and
-    // the spacing around the removed marker is not otherwise disturbed.
-    const token = statusMatch[0].slice(0, statusMatch[0].indexOf(']') + 1);
-    content = content.slice(0, statusMatch.index) + content.slice(statusMatch.index + token.length);
+  for (let pass = 0; pass < 2; pass += 1) {
+    if (RECOMMENDED.test(content)) {
+      recommended = true;
+      content = content.replace(RECOMMENDED, '').trimEnd();
+    }
+    const statusMatch = content.match(STATUS);
+    if (statusMatch !== null && statusMatch.index !== undefined) {
+      status = statusMatch[1]!.toLowerCase() as DeliberationStatus;
+      // Remove only the token: a trailing parenthetical stays in the text, and
+      // the spacing around the removed marker is not otherwise disturbed.
+      const token = statusMatch[0].slice(0, statusMatch[0].indexOf(']') + 1);
+      content = content.slice(0, statusMatch.index) + content.slice(statusMatch.index + token.length);
+    }
   }
   let type: DeliberationType | undefined;
   const typeMatch = content.match(TYPE);

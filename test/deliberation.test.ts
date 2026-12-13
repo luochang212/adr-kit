@@ -162,6 +162,18 @@ describe('override detection', () => {
     ].join('\n'));
     expect(renderDeliberationText(nodes)).not.toContain('(override)');
   });
+
+  it('reads the markers in either order, so an override does not depend on it', () => {
+    // The documented order is `[status] (recommended)`; an author who writes
+    // the recommendation first still named the same option.
+    const nodes = parseDeliberation([
+      '- Q: Pick one [settled]',
+      '  - A: First (recommended) [rejected]',
+      '  - A: Second [settled]',
+    ].join('\n'));
+    expect(nodes[0]!.children[0]).toMatchObject({ text: 'First', status: 'rejected', recommended: true });
+    expect(renderDeliberationText(nodes)).toContain('(override)');
+  });
 });
 
 describe('nested dependency', () => {
@@ -660,7 +672,10 @@ describe('treeCommand', () => {
     const root = makeRepo();
     writeRecord(root, 'no bullet list here');
     // A section that exists but carries no outline is a different remedy from
-    // a missing section, so the message says which one it found.
-    expect(() => treeCommand('1', root, { text: true })).toThrow(/no "- " outline/);
+    // a missing section, so the message says which one it found. The remedy
+    // travels with the message: a repository that installs adr-kit has no
+    // `docs/` of its own to be sent to.
+    expect(() => treeCommand('1', root, { text: true }))
+      .toThrow(/no "- " outline to render; write it as a nested "- " list, one node per line$/);
   });
 });

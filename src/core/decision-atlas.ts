@@ -94,10 +94,13 @@ function markdownBody(record: AdrRecord): string {
   // `record.title` is the exact H1 text (including "N "), so rebuilding the
   // heading from it never duplicates the number.
   const heading = `\n# ADR: ${record.title}\n`;
+  // Prose a reader sees before the first section belongs to no section, so the
+  // parser keeps it apart; it is still part of what the record says.
+  const intro = record.introProse === undefined ? '' : `\n${record.introProse}\n`;
   const sections = record.sections
     .map((entry) => `\n## ${entry.heading}\n\n${entry.body.trim()}\n`)
     .join('');
-  return `${heading}${sections}`;
+  return `${heading}${intro}${sections}`;
 }
 
 function shortDate(date: string | undefined): string {
@@ -127,15 +130,19 @@ function densityNote(records: AdrRecord[], language: AtlasLanguage): string {
   const [busiest, count] = [...days.entries()].sort(
     ([aDate, aCount], [bDate, bCount]) => bCount - aCount || aDate.localeCompare(bDate),
   )[0]!;
+  // A month and day say which date they are only inside one year: across a
+  // year boundary "12-28 to 01-02" reads as a range that ends before it
+  // starts, so every date the note names carries its year.
+  const day = first.slice(0, 4) === last.slice(0, 4) ? shortDate : (date: string): string => date;
   if (en) {
-    const burst = count > 1 ? `; ${shortDate(busiest)} alone produced ${count}` : '';
+    const burst = count > 1 ? `; ${day(busiest)} alone produced ${count}` : '';
     const close = count >= 3 ? ', decisions arrive in batches.' : '.';
     const verb = dated.length === 1 ? 'runs' : 'run';
-    return `${dated.length} record${dated.length === 1 ? '' : 's'} ${verb} from ${shortDate(first)} to ${shortDate(last)} across ${dates.length} distinct days${burst}${close}`;
+    return `${dated.length} record${dated.length === 1 ? '' : 's'} ${verb} from ${day(first)} to ${day(last)} across ${dates.length} distinct days${burst}${close}`;
   }
-  const burst = count > 1 ? `；${shortDate(busiest)} 一天就立下 ${count} 条` : '';
+  const burst = count > 1 ? `；${day(busiest)} 一天就立下 ${count} 条` : '';
   const close = count >= 3 ? '，决策总在同一批工作里成串出现。' : '。';
-  return `${dated.length} 条记录从 ${shortDate(first)} 写到 ${shortDate(last)}，落在 ${dates.length} 个不同的日子${burst}${close}`;
+  return `${dated.length} 条记录从 ${day(first)} 写到 ${day(last)}，落在 ${dates.length} 个不同的日子${burst}${close}`;
 }
 
 function inboundNote(graph: DecisionGraph, implemented: Set<number>, language: AtlasLanguage): string {

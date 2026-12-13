@@ -35,8 +35,10 @@ export function treeCommand(query: string, cwd: string, flags: TreeFormatFlags =
   if (nodes.length === 0) {
     // A section that exists but carries prose, a comment, or another bullet
     // style is not the same failure as a missing section, and the remedy differs.
+    // The remedy travels with the message: a repository that installs adr-kit
+    // has no `docs/` of its own to be sent to.
     throw new Error(hasMeaningfulBody(body)
-      ? `"${record.title}" has content under "## Deliberation" but no "- " outline to render; see docs/record-format.md`
+      ? `"${record.title}" has content under "## Deliberation" but no "- " outline to render; write it as a nested "- " list, one node per line`
       : `"${record.title}" has an empty "## Deliberation" section; add a nested "- " outline`);
   }
   if (format === 'html') {

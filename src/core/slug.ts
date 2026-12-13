@@ -22,7 +22,10 @@ export function slugify(title: string): string {
     .replace(/['"`'']/g, '')
     .replace(new RegExp(`[^${SLUG_CHARACTERS}]+`, 'g'), '-')
     .replace(/^-+|-+$/g, '')
-    .slice(0, 80);
+    // The cap can land one character into the next word, which leaves the
+    // separator before it dangling; no dash survives the cut either.
+    .slice(0, 80)
+    .replace(/-+$/g, '');
 
   return slug.length > 0 ? slug : 'untitled';
 }

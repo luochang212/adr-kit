@@ -313,12 +313,15 @@ export function renderDecisionMapHtml(
   const { svg, stats } = renderDecisionMapSvg(graph, { recordHref });
   const deliberated = graph.nodes.filter((node) => node.hasDeliberation).length;
   const body = graph.nodes.length === 0 ? '<p class="empty">No decisions yet.</p>' : svg;
+  // The default title is already the page's name; a suffix on it read
+  // "Decision map — decision map" in a browser tab.
+  const pageTitle = title === 'Decision map' ? title : title + ' — decision map';
 
   const html: string[] = [
     '<!doctype html>',
     '<html lang="en">',
     '<head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">',
-    '<title>' + escapeHtml(title) + ' — decision map</title><link rel="icon" type="image/svg+xml" href="' + FAVICON_DATA_URI + '"><style>' + MAP_STYLE + CANVAS_STYLE + SHARE_STYLE + RELATION_STYLE + '</style></head>',
+    '<title>' + escapeHtml(pageTitle) + '</title><link rel="icon" type="image/svg+xml" href="' + FAVICON_DATA_URI + '"><style>' + MAP_STYLE + CANVAS_STYLE + SHARE_STYLE + RELATION_STYLE + '</style></head>',
     '<body>',
     canvasHeaderHTML(title, stats,
       'Solid edges supersede; dashed edges are record references. Grouped by creation date. Hover or focus a decision to trace its direct relationships; Escape clears the highlight.'),

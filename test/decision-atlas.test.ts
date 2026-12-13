@@ -180,6 +180,60 @@ Body.
     expect(payload.body).not.toContain('# ADR: 7 7 ');
   });
 
+  it('publishes the prose a reader sees between the title and the first section', () => {
+    // The parser keeps that prose in `introProse`, apart from the sections, so
+    // a body rebuilt from the sections alone left out text the record shows.
+    const parsed = parseAdrText(`---
+status: implemented
+date: 2026-10-01
+description: Read when changing the storage choice exercised by this fixture.
+raised-by: human
+decided-by: human
+created: 2026-10-01
+---
+
+# ADR: 7 Real parsed title
+
+This record settles the storage choice for every tenant.
+
+## Problem
+
+Body.
+
+## Decision
+
+Body.
+
+## Alternatives considered
+
+- Other.
+
+## Consequences
+
+Body.
+`, 'adr/implemented/7-real-parsed-title.md');
+    parsed.folder = 'implemented';
+    const payload = recordsFrom(render([parsed]))[0] as { body: string };
+    const intro = payload.body.indexOf('This record settles the storage choice for every tenant.');
+    expect(intro).toBeGreaterThan(payload.body.indexOf('# ADR: 7 Real parsed title'));
+    expect(intro).toBeLessThan(payload.body.indexOf('## Problem'));
+  });
+
+  it('names the year when records span more than one', () => {
+    const across = [
+      record({ number: 1, title: 'Before the new year', created: '2025-12-28' }),
+      record({ number: 2, title: 'After it', created: '2026-01-02' }),
+      record({ number: 3, title: 'Same day', created: '2026-01-02' }),
+    ];
+    // Without the year, 12-28 to 01-02 reads as a range that ends before it starts.
+    expect(render(across, template, 'en')).toContain(
+      '3 records run from 2025-12-28 to 2026-01-02 across 2 distinct days; 2026-01-02 alone produced 2.',
+    );
+    expect(render(across, template, 'zh')).toContain(
+      '3 条记录从 2025-12-28 写到 2026-01-02，落在 2 个不同的日子；2026-01-02 一天就立下 2 条',
+    );
+  });
+
   it('publishes archived bodies in full while retaining their reason', () => {
     const page = render(live);
     expect(page).toContain('SECRET ARCHIVE BODY');
