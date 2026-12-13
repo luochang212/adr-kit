@@ -1,10 +1,10 @@
 {
   "repo": "mattpocock/skills",
   "path": "skills/productivity/grilling",
-  "commit": "7739eaed7f8f3915437a8def198a6d0d7206dbc7",
-  "pinned": "2026-10-29",
+  "commit": "1fffdf0c54d934d4cde43044cdf7477ec5284dfd",
+  "pinned": "2026-12-13",
   "files": {
-    "SKILL.md": "a146842ed93ca43d833550fa9adf02e58cb63c83fea9d4b4522995b82242d4e2",
+    "SKILL.md": "f0596f6b01bf15857a2f237f1243cb70e38663d6bf44f13955c83fb0263ca5bb",
     "agents/openai.yaml": "1411d7df7d99b7e621a1ff8283c8133cc2464be63d064e52d8ce169c6800ee9b"
   }
 }
