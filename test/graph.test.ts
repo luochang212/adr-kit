@@ -10,6 +10,7 @@ import { graphCommand } from '../src/commands/graph.js';
 import { treeCommand } from '../src/commands/tree.js';
 import { initCommand } from '../src/commands/init.js';
 import { buildDecisionGraph } from '../src/core/graph.js';
+import { renderDecisionMapHtml } from '../src/core/graph-html.js';
 import { listRecords } from '../src/core/repository.js';
 import { CANVAS_GROUND } from '../src/core/view-text.js';
 import { slugify } from '../src/core/slug.js';
@@ -554,6 +555,17 @@ c
     expect(html).toContain('stroke="#0e7490"');
     expect(html).toContain('class="node superseded"');
     expect(html).not.toContain('class="tag"');
+  });
+
+  it('does not say the page name twice in the map page title', () => {
+    // The default title is already the page's name; a suffix on it read
+    // "Decision map — decision map" in a browser tab.
+    const root = makeRepo();
+    writeDecision(root, 1, 'Sandbox', { date: '2026-08-17' });
+    expect(graphCommand(root, { html: true })).toContain('<title>Decision map</title>');
+    // A title that names something else still says what the page is.
+    const graph = buildDecisionGraph(listRecords(root), {});
+    expect(renderDecisionMapHtml(graph, 'Payments core')).toContain('<title>Payments core — decision map</title>');
   });
 
   it('carries created and description into the graph model', () => {
