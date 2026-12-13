@@ -136,3 +136,10 @@ manifest, and this repository's `adr/archived/MANIFEST.json` is deleted.
   bytes in a normal commit; reviewers treat it like any deliberate change.
 - **Simpler commands and data.** The seal transaction, manifest parsing,
   identity inventory, and special validation paths are gone.
+
+### Later changes
+
+**Amended by ADR 55:** `archived/` is no longer frozen — a record leaves it
+through `adrkit delete` under the same reference checks as a numbered
+decision. It remains Git-tracked history with no manifest or seal, and the
+validation and migration rules above are unchanged.

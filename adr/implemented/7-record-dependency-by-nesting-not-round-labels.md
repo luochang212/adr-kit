@@ -70,6 +70,9 @@ five questions were independent when they were not.
 nested tree renders as `atlas --record <name> --diagram`. The nesting rule
 above is unchanged.
 
+**Amended by ADR 36:** `--diagram` is removed; the nested tree renders as
+`atlas --record <name>`, HTML by default. The nesting rule above is unchanged.
+
 ## Deliberation
 
 - Record dependency as nesting, not round labels [settled]
