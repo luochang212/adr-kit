@@ -1,6 +1,6 @@
 import { execFileSync } from 'node:child_process';
 import * as fs from 'node:fs';
-import { join } from 'node:path';
+import { join, sep } from 'node:path';
 import { tmpdir } from 'node:os';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { main } from '../src/cli.js';
@@ -172,6 +172,51 @@ describe('Scope completeness', () => {
     for (let i = 0; i < 2000; i++) file(root, `large/${i}.ts`);
     file(root, 'large/.git/extra'); file(root, 'large/node_modules/extra');
     expect(candidatePaths(root, 'large', root).diagnostics).toEqual([]);
+  });
+
+  it('reads a directory as Git carries it when Git describes the repository', () => {
+    const root = makeRepo(); record(root, 1, 'src/**'); record(root, 2, 'dist/**'); record(root, 3, 'local/**');
+    file(root, 'src/app.ts'); file(root, 'dist/bundle.js'); file(root, 'local/scratch.ts');
+    file(root, '.gitignore', 'dist/\n');
+    gitInit(root);
+    // An ignored build output is not part of what anyone checks out, so it is
+    // neither a place a citation is read nor a file a scope is retrieved for:
+    // the directory is read as the same corpus --base and the citation scan use.
+    const result = relevantCommand(['.'], root);
+    expect(result.complete).toBe(true);
+    expect(result.output).toContain('[1] Fixture 1');
+    expect(result.output).toContain('[3] Fixture 3');
+    expect(result.output).not.toContain('[2] Fixture 2');
+    // The reader is told which corpus the directory was read as.
+    expect(result.output).toContain('read as Git carries it; ignored files are not included: .');
+    // An explicit file is still a planned-file query, whatever Git does with it.
+    expect(relevantCommand(['dist/bundle.js'], root).output).toContain('[2] Fixture 2');
+  });
+
+  it('keeps the 2,000-file budget over what Git carries', () => {
+    const root = makeRepo(); gitInit(root); fs.mkdirSync(join(root, 'large'));
+    for (let i = 0; i < 2001; i++) file(root, `large/${i}.ts`);
+    const acquired = candidatePaths(root, 'large', root);
+    expect(acquired.paths).toHaveLength(2001);
+    expect(acquired.diagnostics.map((diagnostic) => diagnostic.message))
+      .toEqual(['directory search truncated after 2000 files; pass narrower paths']);
+  });
+
+  it('walks the filesystem when Git cannot describe the repository', () => {
+    const root = makeRepo(); record(root, 2, 'dist/**'); file(root, 'dist/bundle.js');
+    file(root, '.gitignore', 'dist/\n');
+    // Only Git can interpret an ignore rule; without it the walk is all there is.
+    const result = relevantCommand(['.'], root);
+    expect(result.output).toContain('[2] Fixture 2');
+    expect(result.output).not.toContain('read as Git carries it');
+  });
+
+  it('still walks a directory outside the ADR root, which its Git listing cannot describe', () => {
+    const top = fs.mkdtempSync(join(tmpdir(), 'adrkit-outside-')); roots.push(top);
+    const root = join(top, 'project'); initCommand(root, 'none');
+    file(top, 'elsewhere/x.ts'); gitInit(top);
+    expect(candidatePaths(root, join(top, 'elsewhere'), root).paths)
+      .toContain(join('..', 'elsewhere', 'x.ts').split(sep).join('/'));
   });
 
   it('reports a deterministic unreadable-directory error while retaining other matches', () => {

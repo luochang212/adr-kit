@@ -49,3 +49,12 @@ Real Git fixtures cover staged versus unstaged/untracked, exact base changes, re
 
 Exit non-zero on partial search changes caller behavior deliberately; docs explain reading partial matches and narrowing paths. Git invokes local Git but no shell or external diff/textconv, and buffer failures are fatal rather than parsed as partial. Optional scopes still cannot guarantee semantic recall. This implementation does not prove code compliance or that an agent actually read a returned record.
 
+### Later changes
+
+**Amended by ADR 56:** a directory input is read as Git carries the repository
+where Git can describe it — the corpus ADR 46 defined for citations — so the
+"known exclusions" above are Git's ignore rules there, and the walk with its
+two named folders remains only for a tree without Git or a directory outside
+the ADR root. The budget, the diagnostics, and the non-zero exit on a partial
+search above are unchanged.
+
