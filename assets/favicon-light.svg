@@ -1,13 +1,15 @@
 <svg xmlns="http://www.w3.org/2000/svg" width="32" height="32" viewBox="0 0 32 32">
   <defs>
-    <linearGradient id="glyph" x1="10" y1="7" x2="22" y2="16" gradientUnits="userSpaceOnUse">
-      <stop offset="0" stop-color="#7662A0"/>
-      <stop offset="1" stop-color="#AC6B92"/>
+    <linearGradient id="glyph" x1="8" y1="7" x2="22" y2="17" gradientUnits="userSpaceOnUse">
+      <stop stop-color="#65449D"/>
+      <stop offset="1" stop-color="#D55B80"/>
+    </linearGradient>
+    <linearGradient id="fold" x1="19" y1="18" x2="11" y2="26" gradientUnits="userSpaceOnUse">
+      <stop stop-color="#563581"/>
+      <stop offset="1" stop-color="#AC80CD"/>
     </linearGradient>
   </defs>
-  <rect width="32" height="32" rx="7" fill="#F2DED5"/>
-  <g fill="none" stroke-width="4.5" stroke-linecap="round">
-    <path d="M22 16 L10 25" stroke="#A08EAF"/>
-    <path d="M10 7 L22 16" stroke="url(#glyph)"/>
-  </g>
+  <rect width="32" height="32" rx="7" fill="#FFF0E6"/>
+  <path fill="url(#fold)" d="M8 25.2 16 16 20 13 24 18 16.5 24.6Q15 26 12.8 26H8.4Q7.3 26 8 25.2Z"/>
+  <path fill="url(#glyph)" d="M8 6.8Q7.3 6 8.4 6H12.8Q15 6 16.5 7.4L24 14Q26.3 16 24 18L21 20.64Q18.8 19.22 16 16Z"/>
 </svg>
