@@ -192,6 +192,18 @@ for (const { language, file } of SITE_PREVIEW_PAGES) {
 }
 
 for (const theme of ['folio', 'signal']) {
+test(`${theme}: only Signal blurs content under the sticky chapter bar`, async ({ page }) => {
+  await page.goto(artifact('zh', theme));
+  const bar = page.locator('.chapter-bar');
+  for (const width of [1280, 390]) {
+    await page.setViewportSize({ width, height: 800 });
+    await page.evaluate(() => window.scrollTo({ top: innerHeight, behavior: 'instant' }));
+    expect((await bar.boundingBox()).y).toBe(0);
+    await expect(bar).toHaveCSS('backdrop-filter', theme === 'signal' ? /blur\(.+\)/ : 'none');
+    await expect(bar).toHaveCSS('background-color', theme === 'signal' ? /^rgba\(/ : /^rgb\(/);
+  }
+});
+
 test(`${theme}: generated theme survives reload and system appearance changes`, async ({ page }) => {
   await page.goto(artifact('en', theme));
   for (const colorScheme of ['dark', 'light']) {
@@ -363,14 +375,8 @@ for (const language of ['zh', 'en']) {
     test(`${theme} / ${language} / ${width}px: accessible document and reader`, async ({ page }) => {
       await page.setViewportSize({ width, height: 900 });
       await page.goto(artifact(language, theme));
-      const audit = () => {
-        const builder = new AxeBuilder({ page }).withTags(['wcag2a', 'wcag2aa', 'wcag21aa', 'wcag22aa']);
-        // Signal keeps its original page design by explicit maintainer request.
-        // Its inactive chapter-number spans have an existing 3.15:1 contrast.
-        // Exclude only those spans; the rest of the document and reader stay gated.
-        if (theme === 'signal') builder.exclude('.chapter-links>a>span');
-        return builder.analyze();
-      };
+      const audit = () => new AxeBuilder({ page })
+        .withTags(['wcag2a', 'wcag2aa', 'wcag21aa', 'wcag22aa']).analyze();
       expect((await audit()).violations).toEqual([]);
       await page.locator('.decision-card').first().click();
       expect((await audit()).violations).toEqual([]);
