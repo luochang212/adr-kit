@@ -125,7 +125,9 @@ function densityNote(records: AdrRecord[], language: AtlasLanguage): string {
         ? `1 record dates to ${first}.`
         : `${dated.length} records date to ${first}.`;
     }
-    return `${dated.length} 条记录都立在 ${first}。`;
+    return dated.length === 1
+      ? `1 条记录立在 ${first}。`
+      : `${dated.length} 条记录都立在 ${first}。`;
   }
   const [busiest, count] = [...days.entries()].sort(
     ([aDate, aCount], [bDate, bCount]) => bCount - aCount || aDate.localeCompare(bDate),

@@ -400,7 +400,8 @@ export function parseAdrFile(filePath: string): AdrRecord {
 
 /** Parse generated content before a lifecycle move writes or removes any file. */
 export function parseAdrText(text: string, filePath: string): AdrRecord {
-  const lines = text.split(/\r?\n/);
+  // Some Windows editors and shells prefix a UTF-8 BOM; it is not content.
+  const lines = text.replace(/^\uFEFF/, '').split(/\r?\n/);
 
   if (lines[0] !== '---') {
     throw new AdrFormatError('file must start with a YAML front matter block ("---")', filePath);

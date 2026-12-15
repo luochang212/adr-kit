@@ -7,8 +7,9 @@ The npm package is `adr-kit`; the command it installs is `adrkit`.
 Use `adrkit init` for a new project and `adrkit update` when an initialized
 project needs its integrations refreshed. `update` also removes the files of
 workflows that earlier releases installed and later retired (`adrkit-accept`,
-`adrkit-decide`) and reports them; a file of your own under the same name is
-kept. `adrkit instructions` also offers to
+`adrkit-decide`) and reports them: the retired command file and skill are
+removed, while any other file of yours in the same folder is kept.
+`adrkit instructions` also offers to
 add the awareness section to `AGENTS.md` — in Chinese or English — when
 integrations are installed but `AGENTS.md` does not mention `adrkit`; an
 explicit `--tools none` opt-out stays quiet. The CLI never rewrites
@@ -158,10 +159,6 @@ Per record, in every mode, including archived records.
   existing decisions; a word that merely contains ADR (like `MADR-12`) is not
   a reference, text inside fenced code or HTML comments is not a reference,
   and forward references to numbers not yet assigned to proposals fail too.
-- `### Later changes` entries in implemented records open with
-  `**Amended by ADR N:**`; a trailing `ADR N later` block, a block that
-  loses the opening, or ordinary text before the first entry fails, while a
-  paragraph continuing an entry does not.
 - Supersession chains resolve without cycles to an implemented decision,
   and every successor is the later decision (a greater number); no backlink
   from the successor is required.

@@ -24,6 +24,16 @@ Newest first. Each note names what changed and what to do. A heading names the
 decision behind the note where there is one; the changelog entries carry the
 same numbers, so which release carried a note is looked up there.
 
+### `paths` scopes reject shapes that never match a file
+
+Validation now also rejects `paths` entries that can never match a repository
+file: leading or trailing whitespace, doubled slashes (`src//core/**`), the
+bare `.`, and a literal directory name such as `src` (use `src/**`; `**`
+scopes the whole repository). Each entry used to validate and then silently
+govern no file, which inverted `@adr` citation checks. Run
+`adrkit validate --all` and rewrite what it reports; the migration is
+mechanical.
+
 ### ADR 56: directory retrieval reads a directory as Git carries it
 
 Where Git can describe the repository, `adrkit relevant <dir>` now searches
@@ -75,8 +85,8 @@ by the length cap.
 `adrkit update` now deletes the command file and the skill of the workflows an
 earlier release installed and a later one retired (`adrkit-accept`,
 `adrkit-decide`) in every target, and reports them. Those skills kept telling
-agents to run commands that no longer exist. A file of your own under the same
-name is kept.
+agents to run commands that no longer exist. The retired command file and skill
+are removed; any other file of yours in the same folder is kept.
 
 ### The adr/README.md template separates bookkeeping from retired guidance
 

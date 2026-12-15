@@ -281,7 +281,7 @@ Body.
     expect(result.output).toContain('proposal-era section');
   });
 
-  it('accepts the documented Later changes form', () => {
+  it('accepts free-form Later changes prose', () => {
     const root = makeRepo();
     const content = decision('1 First', ACCEPTED).replace(
       '## Consequences\n\nBody.\n',
@@ -291,158 +291,12 @@ Body.
 
 ### Later changes
 
-**Amended by ADR 2:** the terminal command is now \`adrkit record\`; the
-session shape above is unchanged.
-
-**Amended by ADR 2 and ADR 3:** the reading posture was fixed; nothing else
-changed.
-`,
-    );
-    writeFileSync(join(folderPath(root, 'implemented'), '1-first.md'), content);
-    writeFileSync(
-      join(folderPath(root, 'implemented'), '2-second.md'),
-      decision('2 Second', { ...ACCEPTED, date: '2026-08-20', created: '2026-08-20' }),
-    );
-    writeFileSync(
-      join(folderPath(root, 'implemented'), '3-third.md'),
-      decision('3 Third', { ...ACCEPTED, date: '2026-08-21', created: '2026-08-21' }),
-    );
-    expect(validateCommand(root).valid).toBe(true);
-  });
-
-  it('rejects an amendment note placed outside the Later changes subsection', () => {
-    const root = makeRepo();
-    const content = decision('1 First', ACCEPTED).replace(
-      '## Consequences\n\nBody.\n',
-      '## Consequences\n\nBody.\n\n**Amended by ADR 1:** changed.\n',
-    );
-    writeFileSync(join(folderPath(root, 'implemented'), '1-first.md'), content);
-    const result = validateCommand(root);
-    expect(result.valid).toBe(false);
-    expect(result.output).toContain('amendment note is outside "### Later changes"');
-  });
-
-  it.each([
-    ['outside Later changes', '', '**Amended by ADR 1:** changed.', 'amendment note is outside "### Later changes"'],
-    ['valid entry', '### Later changes\n\n', '**Amended by ADR 1:** changed.', undefined],
-    ['missing entry opening', '### Later changes\n\n', 'Amended by ADR 1: changed.', 'must open "**Amended by ADR N:**"'],
-  ])('preserves amendment prose immediately before a fence: %s', (_name, heading, entry, error) => {
-    const root = makeRepo();
-    // A fence can interrupt a paragraph without a blank line. Keep that prose
-    // for validation while excluding the example itself from amendment entries.
-    const content = decision('1 First', ACCEPTED).replace(
-      '## Consequences\n\nBody.\n',
-      `## Consequences\n\nBody.\n\n${heading}${entry}\n\`\`\`ts\nconst changed = 1;\n\`\`\`\n`,
-    );
-    writeFileSync(join(folderPath(root, 'implemented'), '1-first.md'), content);
-    const result = validateCommand(root);
-    expect(result.valid).toBe(error === undefined);
-    if (error !== undefined) expect(result.output).toContain(error);
-  });
-
-  it('rejects a top-level Later changes section', () => {
-    const root = makeRepo();
-    const content = decision('1 First', ACCEPTED).replace(
-      '## Consequences\n\nBody.\n',
-      '## Consequences\n\nBody.\n\n## Later changes\n\n**Amended by ADR 1:** changed.\n',
-    );
-    writeFileSync(join(folderPath(root, 'implemented'), '1-first.md'), content);
-    const result = validateCommand(root);
-    expect(result.valid).toBe(false);
-    expect(result.output).toContain('top-level "## Later changes"');
-  });
-
-  it('rejects the old trailing-prose amendment note', () => {
-    const root = makeRepo();
-    const content = decision('1 First', ACCEPTED).replace(
-      '## Consequences\n\nBody.\n',
-      '## Consequences\n\nBody.\n\nADR 2 later changed the terminal command.\n',
-    );
-    writeFileSync(join(folderPath(root, 'implemented'), '1-first.md'), content);
-    writeFileSync(
-      join(folderPath(root, 'implemented'), '2-second.md'),
-      decision('2 Second', { ...ACCEPTED, date: '2026-08-20', created: '2026-08-20' }),
-    );
-    const result = validateCommand(root);
-    expect(result.valid).toBe(false);
-    expect(result.output).toContain('amendment note is trailing prose');
-  });
-
-  it('requires Later changes entries to keep the documented opening', () => {
-    const root = makeRepo();
-    const content = decision('1 First', ACCEPTED).replace(
-      '## Consequences\n\nBody.\n',
-      '## Consequences\n\nBody.\n\n### Later changes\n\nAmended by ADR 2: changed.\n',
-    );
-    writeFileSync(join(folderPath(root, 'implemented'), '1-first.md'), content);
-    writeFileSync(
-      join(folderPath(root, 'implemented'), '2-second.md'),
-      decision('2 Second', { ...ACCEPTED, date: '2026-08-20', created: '2026-08-20' }),
-    );
-    const result = validateCommand(root);
-    expect(result.valid).toBe(false);
-    expect(result.output).toContain('must open "**Amended by ADR N:**"');
-    writeFileSync(
-      join(folderPath(root, 'implemented'), '1-first.md'),
-      decision('1 First', ACCEPTED).replace('## Consequences\n\nBody.\n', '## Consequences\n\nBody.\n\n### Later changes\n'),
-    );
-    expect(validateCommand(root).output).toContain('must contain at least one entry');
-  });
-
-  it('accepts an entry continued in a second paragraph', () => {
-    const root = makeRepo();
-    const content = decision('1 First', ACCEPTED).replace(
-      '## Consequences\n\nBody.\n',
-      `## Consequences
-
-Body.
-
-### Later changes
+- Hand-written list entry, no required opener.
 
 **Amended by ADR 2:** the terminal command is now \`adrkit record\`.
 
-The session shape above is unchanged; the continuation paragraph belongs to
-the same entry and is part of the note.
+The session shape above is unchanged.
 `,
-    );
-    writeFileSync(join(folderPath(root, 'implemented'), '1-first.md'), content);
-    writeFileSync(
-      join(folderPath(root, 'implemented'), '2-second.md'),
-      decision('2 Second', { ...ACCEPTED, date: '2026-08-20', created: '2026-08-20' }),
-    );
-    expect(validateCommand(root).valid).toBe(true);
-  });
-
-  it('flags an entry that lost its opening after a valid entry', () => {
-    const root = makeRepo();
-    const content = decision('1 First', ACCEPTED).replace(
-      '## Consequences\n\nBody.\n',
-      `## Consequences
-
-Body.
-
-### Later changes
-
-**Amended by ADR 2:** the terminal command is now \`adrkit record\`.
-
-Amended by ADR 2: the second entry lost its opening.
-`,
-    );
-    writeFileSync(join(folderPath(root, 'implemented'), '1-first.md'), content);
-    writeFileSync(
-      join(folderPath(root, 'implemented'), '2-second.md'),
-      decision('2 Second', { ...ACCEPTED, date: '2026-08-20', created: '2026-08-20' }),
-    );
-    const result = validateCommand(root);
-    expect(result.valid).toBe(false);
-    expect(result.output).toContain('must open "**Amended by ADR N:**"');
-  });
-
-  it('ignores the old form inside fenced examples', () => {
-    const root = makeRepo();
-    const content = decision('1 First', ACCEPTED).replace(
-      '## Consequences\n\nBody.\n',
-      '## Consequences\n\nBody.\n\n```\nADR 2 later changed the terminal command.\n```\n',
     );
     writeFileSync(join(folderPath(root, 'implemented'), '1-first.md'), content);
     writeFileSync(
@@ -1296,6 +1150,61 @@ describe('paths scope validation', () => {
     const result = validateCommand(root);
     expect(result.valid).toBe(false);
     expect(result.output).toContain('path "./src/**" must not start with "./"; write "src/**"');
+  });
+
+  it('rejects leading or trailing whitespace that would match nothing', () => {
+    const root = makeRepo();
+    mkdirSync(join(root, 'src'));
+    writeFileSync(
+      join(folderPath(root, 'implemented'), '1-space.md'),
+      decision('1 Space', { ...ACCEPTED, paths: '["src/** "]' }),
+    );
+    const trailing = validateCommand(root);
+    expect(trailing.valid).toBe(false);
+    expect(trailing.output).toContain(
+      'path "src/** " must not have leading or trailing whitespace; write "src/**"',
+    );
+    writeFileSync(
+      join(folderPath(root, 'implemented'), '1-space.md'),
+      decision('1 Space', { ...ACCEPTED, paths: '[" src/**"]' }),
+    );
+    expect(validateCommand(root).output).toContain(
+      'path " src/**" must not have leading or trailing whitespace; write "src/**"',
+    );
+  });
+
+  it('rejects the bare "." entry that matches no file', () => {
+    const root = makeRepo();
+    writeFileSync(
+      join(folderPath(root, 'implemented'), '1-dot.md'),
+      decision('1 Dot', { ...ACCEPTED, paths: '["."]' }),
+    );
+    const result = validateCommand(root);
+    expect(result.valid).toBe(false);
+    expect(result.output).toContain(
+      'path "." must name files, not the repository itself; use "**" for the whole repository',
+    );
+  });
+
+  it('rejects a literal directory name and doubled slashes that match nothing', () => {
+    const root = makeRepo();
+    mkdirSync(join(root, 'src', 'core'), { recursive: true });
+    writeFileSync(
+      join(folderPath(root, 'implemented'), '1-dir.md'),
+      decision('1 Dir', { ...ACCEPTED, paths: '[src]' }),
+    );
+    const dir = validateCommand(root);
+    expect(dir.valid).toBe(false);
+    expect(dir.output).toContain('path "src" names a directory; use "src/**" to scope its files');
+    writeFileSync(
+      join(folderPath(root, 'implemented'), '1-dir.md'),
+      decision('1 Dir', { ...ACCEPTED, paths: '[src//core/**]' }),
+    );
+    const doubled = validateCommand(root);
+    expect(doubled.valid).toBe(false);
+    expect(doubled.output).toContain(
+      'path "src//core/**" must not contain "//"; write "src/core/**"',
+    );
   });
 
   it('accepts a scope with no checkable literal head', () => {

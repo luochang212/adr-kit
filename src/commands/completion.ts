@@ -121,7 +121,7 @@ _adrkit "$@"
 `;
     case 'fish':
       return (
-        COMMANDS.map((command) => `complete -c adrkit -f -a "${command}"`).join('\n') +
+        COMMANDS.map((command) => `complete -c adrkit -n "__fish_use_subcommand" -f -a "${command}"`).join('\n') +
         '\n' +
         Object.entries(COMMAND_OPTIONS)
           .flatMap(([command, options]) =>

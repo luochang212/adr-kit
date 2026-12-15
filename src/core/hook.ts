@@ -1,7 +1,7 @@
 import { chmodSync, existsSync, mkdirSync, readFileSync, realpathSync, rmSync, writeFileSync } from 'node:fs';
-import { isAbsolute, join, relative, resolve, sep } from 'node:path';
+import { dirname, isAbsolute, join, relative, resolve, sep } from 'node:path';
 import { decisionNumberFromFileName, parseAdrText, type AdrFolder, type AdrRecord } from './adr.js';
-import { ADR_DIR, findRoot, requireRoot } from './config.js';
+import { ADR_DIR, CONFIG_FILE, findAdrDirectory, findRoot, requireRoot } from './config.js';
 import { gitChangedPaths, gitListedFiles, gitStagedDeletions, runGit } from './git.js';
 import { citationProblem, citationsTo, findCitations, isCitationScanPath, readText } from './markers.js';
 import { relevantRecords } from './relevant.js';
@@ -81,7 +81,16 @@ function shellQuote(value: string): string {
  */
 export function hookCheck(cwd: string): HookCheckResult {
   const root = findRoot(cwd);
-  if (root === undefined) return { ok: true, output: '' };
+  if (root === undefined) {
+    const adrDir = findAdrDirectory(cwd);
+    if (adrDir === undefined) return { ok: true, output: '' };
+    // Fail open, but say so: a missing config is a disabled gate, not "no
+    // repository", and an invisible skip is a check silently switched off.
+    return {
+      ok: true,
+      output: `adrkit pre-commit: skipped the record checks; ${ADR_DIR}/${CONFIG_FILE} is missing (run "adrkit init ${dirname(adrDir)}" to repair it)`,
+    };
+  }
 
   let staged: string[];
   let deletions: Set<string>;

@@ -114,6 +114,15 @@ describe('share script', () => {
     expect(SHARE_SCRIPT).toContain('facts.stats');
   });
 
+  it('stamps the exported image with the local calendar date, not UTC', () => {
+    // todayStamp() is the CLI's local-date source; an export near midnight
+    // must print and name the same date the user's wall calendar shows.
+    expect(SHARE_SCRIPT).not.toContain('toISOString');
+    expect(SHARE_SCRIPT).toContain('function today()');
+    expect(SHARE_SCRIPT).toContain("today() + '.png'");
+    expect(SHARE_SCRIPT).toContain('ctx.fillText(today(), W - PAD, line)');
+  });
+
   it('renders offline: no network, no bundled renderer', () => {
     expect(SHARE_SCRIPT).not.toMatch(/\bfetch\(/);
     expect(SHARE_SCRIPT).not.toMatch(/XMLHttpRequest/);

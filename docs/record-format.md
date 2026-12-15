@@ -31,15 +31,11 @@ proposal's `## Acceptance criteria` and `## Risks` into `### Verification`
 and `### Trade-offs` under `## Consequences`; an implemented record must not
 carry the old H3 names directly under Consequences. That check ignores fenced
 code and HTML comments and applies to implemented records only. A decision
-amended by a later decision keeps its original text and carries an optional
-`### Later changes` subsection at the end of `## Consequences`: each entry
-opens with `**Amended by ADR N:**`, states what now runs, may continue over
-further paragraphs, and closes with what above is unchanged. `adrkit validate`
-enforces the form on implemented records: a trailing-prose block that opens
-`ADR N later` fails with a pointer to the subsection, and a block that starts
-like an amendment but loses its bold opening fails too. A paragraph that
-continues the entry above it is not a separate entry and passes; ordinary text
-before the first valid entry fails. The folders
+amended by a later decision keeps its original text and may carry an optional
+`### Later changes` subsection at the end of `## Consequences`. Opening each
+entry with `**Amended by ADR N:**`, stating what now runs, and closing with
+what above is unchanged is a readable convention rather than a machine-checked
+format: `adrkit validate` does not police the prose. The folders
 are also a context budget: `implemented/` is current authority and is read
 in full; `proposed/` is intent and is checked; `rejected/` is anti-pattern
 memory that is checked; `archived/` is lowest-value retired history that is
@@ -103,7 +99,10 @@ lifecycle posture; archived records are retired history and are not searched
 by default, and a record without `paths` never matches, because scope retrieval is
 not full-text search. The field survives every lifecycle move and the
 proposal-to-decision promotion. `adrkit validate` rejects an empty or
-duplicate entry, an absolute path, a `..` segment, a backslash, a trailing
+duplicate entry, an absolute path, a `..` segment, a backslash, leading or
+trailing whitespace, a doubled slash (`src//core/**`), the bare `.` (write
+`**` to scope the whole repository), a literal directory name (`src` names
+the directory itself, not the files inside; write `src/**`), a trailing
 slash (a directory scope is `src/**`; `src/` matches only the literal name,
 so it would validate and then never match a file), a leading `./` (entries
 are repository-relative; `./src/**` validates and then never matches), and

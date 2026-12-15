@@ -239,9 +239,15 @@ export const SHARE_SCRIPT = String.raw`
     return cut + '…';
   }
 
+  /** The local calendar date, matching todayStamp() on the CLI side. */
+  function today() {
+    const now = new Date();
+    return now.getFullYear() + '-' + String(now.getMonth() + 1).padStart(2, '0') + '-' + String(now.getDate()).padStart(2, '0');
+  }
+
   function fileName() {
     const slug = shareFacts().title.toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-+|-+$/g, '').slice(0, 80);
-    return (slug || 'adr-kit') + '-' + new Date().toISOString().slice(0, 10) + '.png';
+    return (slug || 'adr-kit') + '-' + today() + '.png';
   }
 
   /** Wrap measured text, including titles without spaces, without losing it. */
@@ -341,7 +347,7 @@ export const SHARE_SCRIPT = String.raw`
     ctx.font = '500 13px ' + SANS;
     ctx.fillStyle = MUTED;
     ctx.textAlign = 'right';
-    ctx.fillText(new Date().toISOString().slice(0, 10), W - PAD, line);
+    ctx.fillText(today(), W - PAD, line);
     ctx.textAlign = 'left';
   }
 

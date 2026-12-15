@@ -361,7 +361,8 @@ Body.
     expect(first).toContain('被替代的选择并不消失：1 条记录已归档，每条都指向接棒的继任者');
     expect(second).toContain('还没有归档记录');
     expect(second).toContain('<strong>1</strong><span>生效决策</span>');
-    expect(second).toContain('1 条记录都立在 2026-10-01。');
+    expect(second).toContain('1 条记录立在 2026-10-01。');
+    expect(render(live.slice(0, 2))).toContain('2 条记录都立在 2026-10-01。');
   });
 
   it('keeps both counts when only some archived records name a successor', () => {

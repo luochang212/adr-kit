@@ -563,42 +563,14 @@ describe('propose and implement', () => {
     expect(validateCommand(root).valid).toBe(true);
   });
 
-  it('enforces the Later changes entry form when validating', () => {
+  it('accepts free-form Later changes prose when validating', () => {
     const root = makeRepo();
     proposeCommand('Use SQLite', root);
     fillDraft(root);
     implementCommand('Use SQLite', root, 'human', 'human');
     const path = listRecords(root)[0]!.path;
-    // The old trailing-prose form is the drift the convention replaced.
-    writeFileSync(path, readFileSync(path, 'utf8') + '\nADR 1 later changed the terminal command.\n');
-    expect(validateCommand(root).output).toContain('amendment note is trailing prose');
-    writeFileSync(
-      path,
-      readFileSync(path, 'utf8').replace(
-        '\nADR 1 later changed the terminal command.\n',
-        '\n### Later changes\n\n**Amended by ADR 1:** the terminal command changed; the decision above is unchanged.\n',
-      ),
-    );
+    writeFileSync(path, `${readFileSync(path, 'utf8')}\n### Later changes\n\n- amended by hand, no required opener.\n`);
     expect(validateCommand(root).valid).toBe(true);
-  });
-
-  it('allows amendment continuations only after a valid entry', () => {
-    const root = makeRepo();
-    proposeCommand('Use SQLite', root);
-    fillDraft(root);
-    implementCommand('Use SQLite', root, 'human', 'human');
-    const path = listRecords(root)[0]!.path;
-    const content = readFileSync(path, 'utf8');
-    const amendment = '**Amended by ADR 1:** the terminal command changed.\n\nThe decision above is unchanged.\n';
-    writeFileSync(path, `${content}\n### Later changes\n\n${amendment}`);
-    expect(validateCommand(root).valid).toBe(true);
-
-    // A later valid entry must not disguise an unmarked first amendment as
-    // a continuation: there is no preceding entry for it to continue.
-    writeFileSync(path, `${content}\n### Later changes\n\nThe first amendment lost its opening.\n\n${amendment}`);
-    const result = validateCommand(root);
-    expect(result.valid).toBe(false);
-    expect(result.output).toContain('must open "**Amended by ADR N:**"');
   });
 
   it('carries implementation sections through accept instead of dropping them', () => {
@@ -1422,6 +1394,18 @@ describe('validation through the CLI', () => {
     );
     mkdirSync(join(root, 'src'));
     expect(validateCommand(root).output).toContain('path "./src/**" must not start with "./"');
+  });
+
+  it('reports a paths scope that names a directory literally', () => {
+    const root = makeRepo();
+    recordCommand('Choice', root, 'agent', 'agent');
+    const path = listRecords(root)[0]!.path;
+    writeFileSync(
+      path,
+      readFileSync(path, 'utf8').replace('created: ', 'paths: [src]\ncreated: '),
+    );
+    mkdirSync(join(root, 'src'));
+    expect(validateCommand(root).output).toContain('path "src" names a directory; use "src/**"');
   });
 });
 

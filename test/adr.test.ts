@@ -81,6 +81,14 @@ describe('parseAdrFile', () => {
     expect(record.sections.find((s) => s.heading === 'Problem')?.body).toContain('Body.');
   });
 
+  it('parses a record saved with a UTF-8 BOM', () => {
+    // Some Windows editors prefix the file with U+FEFF; the visible first
+    // line still is the front matter delimiter.
+    const record = parseAdrFile(write('bom.md', '\uFEFF' + VALID));
+    expect(record.title).toBe('Use SQLite');
+    expect(record.status).toBe('proposed');
+  });
+
   it.each([
     ['backtick', '```'],
     ['tilde', '~~~'],

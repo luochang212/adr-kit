@@ -595,9 +595,10 @@ export function removeToolIntegrations(root: string, keys: string[]): string[] {
 
 /**
  * Remove the files a retired workflow left inside every target. Only the
- * tool's own files go — the command file and the skill's SKILL.md — so a file
- * of the user's under the same name survives, and with it the folder. Returns
- * the retired names that had files, in the order they were found.
+ * tool's own files go — the command file and the skill's SKILL.md — so any
+ * other file of the user's in the same folder survives, and with it the
+ * folder. Returns the retired names that had files, in the order they were
+ * found.
  */
 export function removeRetiredWorkflowIntegrations(root: string): string[] {
   const removed: string[] = [];

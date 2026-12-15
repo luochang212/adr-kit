@@ -737,6 +737,14 @@ describe('completionCommand', () => {
     expect(completionCommand('bash')).toContain('complete -F _adrkit_completion adrkit');
   });
 
+  it('offers fish command names only in the subcommand position', () => {
+    // Without `__fish_use_subcommand`, fish offers every command name as an
+    // argument wherever it appears, including where the CLI expects free text.
+    const fish = completionCommand('fish');
+    expect(fish).toMatch(/^complete -c adrkit -n "__fish_use_subcommand" -f -a "init"$/m);
+    expect(fish).not.toMatch(/^complete -c adrkit -f -a /m);
+  });
+
   it('names the required declaration and its two values in every shell', () => {
     // `--decided-by` is required to record a decision, so leaving it out of the
     // completion would leave the caller to guess a required argument. Fish

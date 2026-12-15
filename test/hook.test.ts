@@ -403,6 +403,18 @@ describe('pre-commit hook management', () => {
     }
   });
 
+  it('says so when config.yaml is missing instead of skipping silently', () => {
+    const root = makeRepo();
+    write(join(root, 'src', 'a.ts'), `${cite(99)}export const a = 1;\n`);
+    git(root, 'add', '-A');
+    rmSync(join(root, 'adr', 'config.yaml'));
+    const result = hookRunCommand(root);
+    expect(result.ok).toBe(true);
+    expect(result.output).toContain('skipped the record checks');
+    expect(result.output).toContain('config.yaml is missing');
+    expect(result.output).toContain('adrkit init');
+  });
+
   it('stays quiet outside an ADR repository and with nothing staged', () => {
     const parent = mkdtempSync(join(tmpdir(), 'adrkit-hook-plain-'));
     tempDirs.push(parent);

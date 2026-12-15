@@ -165,8 +165,8 @@ ${contextBlock(context)}## Problem
 ## Consequences
 
 <!-- What the trade-off cost and bought. Required: replace this comment with
-     written prose. Later decisions amend this record
-     under "### Later changes", one "**Amended by ADR N:**" entry each. -->
+     written prose. Later decisions amend this record under "### Later
+     changes"; opening entries with "**Amended by ADR N:**" reads clearly. -->
 `;
 }
 

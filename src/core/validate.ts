@@ -1,9 +1,8 @@
-import { existsSync, readdirSync } from 'node:fs';
+import { existsSync, readdirSync, statSync } from 'node:fs';
 import { join, relative } from 'node:path';
 import {
   DATE_PATTERN,
   hasMeaningfulBody,
-  markdownLines,
   NUMBERED_FILE_NAME_PATTERN,
   PROPOSAL_ERA_HEADINGS,
   visibleRecordText,
@@ -74,12 +73,26 @@ function pathsIssues(root: string, path: string, record: AdrRecord): ValidationI
       issues.push({ path, message: 'path entries must not be empty' });
       continue;
     }
+    if (entry !== entry.trim()) {
+      issues.push({
+        path,
+        message: `path "${entry}" must not have leading or trailing whitespace; write "${entry.trim()}"`,
+      });
+      continue;
+    }
     if (seen.has(entry)) {
       issues.push({ path, message: `duplicate path "${entry}"` });
     }
     seen.add(entry);
     if (entry.startsWith('/')) {
       issues.push({ path, message: `path "${entry}" must be repository-relative` });
+      continue;
+    }
+    if (entry === '.') {
+      issues.push({
+        path,
+        message: 'path "." must name files, not the repository itself; use "**" for the whole repository',
+      });
       continue;
     }
     // The trailing-slash trap one character shorter: `./src/**` validates (the
@@ -94,6 +107,13 @@ function pathsIssues(root: string, path: string, record: AdrRecord): ValidationI
     }
     if (entry.includes('\\')) {
       issues.push({ path, message: `path "${entry}" must use forward slashes` });
+      continue;
+    }
+    if (entry.includes('//')) {
+      issues.push({
+        path,
+        message: `path "${entry}" must not contain "//"; write "${entry.replace(/\/{2,}/g, '/')}"`,
+      });
       continue;
     }
     // A directory-looking scope with a trailing slash is a glob for the literal
@@ -118,6 +138,13 @@ function pathsIssues(root: string, path: string, record: AdrRecord): ValidationI
         issues.push({
           path,
           message: `path "${entry}" matches nothing in the repository ("${prefix}" does not exist)`,
+        });
+      } else if (!/[*?]/.test(entry) && statSync(join(root, prefix)).isDirectory()) {
+        // A literal directory name validates its own existence and then
+        // matches only the directory path, never a file inside it.
+        issues.push({
+          path,
+          message: `path "${entry}" names a directory; use "${entry}/**" to scope its files`,
         });
       }
     }
@@ -260,12 +287,6 @@ export function validateRecord(root: string, record: AdrRecord): ValidationIssue
   }
 
   if (record.folder === 'implemented') {
-    if (record.sections.some((section) => section.heading === 'Later changes')) {
-      issues.push({
-        path,
-        message: 'amendments must use "### Later changes" under "## Consequences", not a top-level "## Later changes" section',
-      });
-    }
     const consequences = record.sections.find((section) => section.heading === 'Consequences');
     if (consequences !== undefined) {
       for (const heading of writtenHeadings(consequences.body, 3)) {
@@ -276,7 +297,6 @@ export function validateRecord(root: string, record: AdrRecord): ValidationIssue
           message: `implemented record must not contain proposal-era subsection "### ${heading}"; use "${replacement}" and state shipped facts in the present tense`,
         });
       }
-      issues.push(...laterChangesIssues(path, consequences.body));
     }
   }
 
@@ -312,93 +332,6 @@ export function validateRecord(root: string, record: AdrRecord): ValidationIssue
 
   issues.push(...alternativesIssue(path, record.sections));
   return issues;
-}
-
-const AMENDED_BY_PATTERN = /^\*\*Amended by ADR \d+(?: and ADR \d+)*:\*\*/;
-/**
- * A block that reads like an amendment opener. A continuation paragraph that
- * happens to begin this way is treated as a lost opening too: the alternative
- * is accepting an entry whose bold marker was dropped.
- */
-const LOST_ENTRY_PATTERN = /^(?:- )?(?:(?:\*\*)?Amended by\s+ADR\s+\d+|ADR\s+\d+\s+later)\b/i;
-const OLD_NOTE_PATTERN = /^(?:- )?ADR \d+ later\b/;
-
-/**
- * The amendment-note convention the record format documents: later decisions
- * amend through a `### Later changes` subsection at the end of Consequences,
- * one entry per later decision opening `**Amended by ADR N:**`. The checks
- * catch the two drifts already observed — the old trailing-prose form and an
- * entry that lost its opening — without demanding that a note exist at all.
- */
-function laterChangesIssues(path: string, body: string): ValidationIssue[] {
-  const issues: ValidationIssue[] = [];
-  const lines = [...markdownLines(body)].map(({ visible, code }) => ({ visible, code }));
-  let entriesStart = -1;
-  let entriesEnd = lines.length;
-  for (let index = 0; index < lines.length; index += 1) {
-    if (lines[index]!.code || !lines[index]!.visible.startsWith('### ')) continue;
-    if (entriesStart === -1 && lines[index]!.visible.trim() === '### Later changes') {
-      entriesStart = index;
-    } else if (entriesStart !== -1) {
-      entriesEnd = index;
-      break;
-    }
-  }
-  if (entriesStart !== -1) {
-    const blocks = textBlocks(lines.slice(entriesStart + 1, entriesEnd));
-    if (blocks.length === 0) {
-      issues.push({ path, message: '"### Later changes" must contain at least one entry' });
-    }
-    let entries = 0;
-    for (const block of blocks) {
-      if (AMENDED_BY_PATTERN.test(block)) {
-        entries += 1;
-      } else if (entries === 0 || LOST_ENTRY_PATTERN.test(block)) {
-        issues.push({ path, message: 'a "### Later changes" entry must open "**Amended by ADR N:**"' });
-      }
-      // After a valid opening, an ordinary block continues that entry: an
-      // amendment may run over several paragraphs.
-    }
-  }
-  const outside = [
-    ...lines.slice(0, entriesStart === -1 ? lines.length : entriesStart),
-    ...lines.slice(entriesEnd),
-  ];
-  for (const block of textBlocks(outside)) {
-    if (OLD_NOTE_PATTERN.test(block)) {
-      issues.push({
-        path,
-        message: 'amendment note is trailing prose; move it under "### Later changes" opening "**Amended by ADR N:**"',
-      });
-    } else if (AMENDED_BY_PATTERN.test(block)) {
-      issues.push({
-        path,
-        message: 'amendment note is outside "### Later changes"; move it under that subsection in "## Consequences"',
-      });
-    }
-  }
-  return issues;
-}
-
-/** Blank-line-separated blocks of visible text; fenced code never contributes. */
-function textBlocks(lines: Array<{ visible: string; code: boolean }>): string[] {
-  const blocks: string[] = [];
-  let current: string[] = [];
-  for (const line of lines) {
-    if (line.code) {
-      if (current.length > 0) blocks.push(current.join('\n'));
-      current = [];
-      continue;
-    }
-    if (line.visible.trim() === '') {
-      if (current.length > 0) blocks.push(current.join('\n'));
-      current = [];
-      continue;
-    }
-    current.push(line.visible);
-  }
-  if (current.length > 0) blocks.push(current.join('\n'));
-  return blocks;
 }
 
 /** Root Markdown files that document the directory rather than record a decision. */

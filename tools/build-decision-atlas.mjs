@@ -30,14 +30,9 @@ export const SITE_HTML_FILES = [...SITE_PAGES, ...SITE_PREVIEW_PAGES].map(page =
 
 function repositoryUrl() {
   const manifest = JSON.parse(readFileSync(join(root, 'package.json'), 'utf8'));
-  // Keep in step with normalizeRepositoryUrl in src/commands/atlas.ts: the
-  // published footer needs a browser URL from whatever git form the manifest
-  // carries, including SSH remotes like git@host:owner/repo.git.
-  return String(manifest.repository?.url ?? '')
-    .replace(/^git\+/, '')
-    .replace(/^git@([^:]+):/, 'https://$1/')
-    .replace(/\.git$/, '')
-    .replace(/\/$/, '');
+  // The CLI's normalization is the single contract for the published footer's
+  // browser URL, so the site build imports it instead of duplicating the rule.
+  return core.normalizeRepositoryUrl(String(manifest.repository?.url ?? ''));
 }
 
 function commit() {
@@ -54,6 +49,7 @@ async function loadCore() {
       ...(await import('../dist/core/repository.js')),
       ...(await import('../dist/core/graph.js')),
       ...(await import('../dist/core/decision-atlas.js')),
+      ...(await import('../dist/commands/atlas.js')),
     };
   } catch (error) {
     throw new Error(

@@ -41,7 +41,7 @@ export function findRoot(startDir: string): string | undefined {
  * the real condition, because an interrupted init or a bad merge leaves the
  * records behind while every command would otherwise say "no repository".
  */
-function findAdrDirectory(startDir: string): string | undefined {
+export function findAdrDirectory(startDir: string): string | undefined {
   let current = resolve(startDir);
   for (;;) {
     const candidate = join(current, ADR_DIR);
