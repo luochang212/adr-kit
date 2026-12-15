@@ -4,6 +4,12 @@
 
 Worth-fix round following the 2026-12-16 whole-repository review (A-tier fixes):
 
+- The atlas reader resolves Markdown links in record prose against the
+  record's pinned source URL; code spans stay text, unsafe targets are
+  dropped, and records without a pinned source keep links inert. Signal's
+  sticky chapter bar guards its backdrop blur for reduced transparency,
+  clears AA contrast for chapter numbers, and switches to a scrolling link
+  row below 1000px.
 - Validation rejects `paths` entries that can never match a file: leading or
   trailing whitespace, doubled slashes (`src//core/**`), the bare `.`, and a
   literal directory name such as `src` (write `src/**`; `**` scopes the whole
