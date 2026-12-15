@@ -506,6 +506,7 @@ body:not(.interactive) .workspace { display: block; height: auto; overflow: auto
 #reader-body ul,#reader-body ol { padding-inline-start: 24px; }
 #reader-body code { padding: 2px 5px; background: var(--quiet); border-radius: 3px; font: .8125rem var(--font-mono); }
 #reader-body pre { padding: 20px; border: 1px solid var(--border); border-radius: 3px; background: var(--bg); font: .8125rem/1.8 var(--font-mono); white-space: pre-wrap; }
+#reader-body a { color: var(--accent); text-underline-offset: .15em; }
 #reader-body strong { color: var(--fg); font-weight: 650; }
 
 @media(max-width:1000px) {
@@ -779,6 +780,7 @@ html{scroll-padding-top:68px}.archive-masthead{padding:0 24px}.masthead-inner{ma
 #reader-body ul,#reader-body ol { padding-inline-start: 24px; }
 #reader-body code { padding: 2px 5px; background: var(--quiet); border-radius: 3px; font: .8125rem var(--font-mono); }
 #reader-body pre { padding: 20px; border: 1px solid var(--border); border-radius: 3px; background: var(--bg); font: .8125rem/1.8 var(--font-mono); white-space: pre-wrap; }
+#reader-body a { color: var(--accent); text-underline-offset: .15em; }
 #reader-body strong { color: var(--fg); font-weight: 650; }
 
 /* Signal retains the original archive's dark instrument-panel composition.
@@ -1727,23 +1729,61 @@ const railObserver = new ResizeObserver(scheduleRail); railObserver.observe(view
 
 let readerNumber=null;
 let archiveMotion=null;
-function inlineInto(parent,raw){const pattern=/(`[^`]+`|\*\*[^*]+\*\*|\*[^*]+\*)/g;let start=0;const text=(value)=>{if(value)parent.append(document.createTextNode(value));};for(const m of raw.matchAll(pattern)){text(raw.slice(start,m.index));const token=m[0];if(token.startsWith(String.fromCharCode(96))){parent.append(make('code','',token.slice(1,-1)));}else{const strong=token.startsWith('**');const child=make(strong?'strong':'em');inlineInto(child,token.slice(strong?2:1,strong?-2:-1));parent.append(child);}start=m.index+token.length;}text(raw.slice(start));}
-function inlineText(el){
+function inlineInto(parent, raw, source) {
+  const pattern = /`[^`]+`|(?<!!)\[([^\]\n]+)\]\(([^\s()]+)\)|\*\*[^*]+\*\*|\*[^*]+\*/g;
+  let start = 0;
+  const text = value => { if (value) parent.append(document.createTextNode(value)); };
+  for (const match of raw.matchAll(pattern)) {
+    text(raw.slice(start, match.index));
+    const [token, label, target] = match;
+    if (target) {
+      // Summaries already sit inside interactive controls. Only link reader prose.
+      const href = source === undefined ? null : readerHref(target, source);
+      const child = href ? make('a') : parent;
+      if (href) {
+        child.href = href;
+        child.target = '_blank';
+        child.rel = 'noopener noreferrer';
+        parent.append(child);
+      }
+      inlineInto(child, label);
+    } else if (token.startsWith('`')) {
+      parent.append(make('code', '', token.slice(1, -1)));
+    } else {
+      const strong = token.startsWith('**');
+      const child = make(strong ? 'strong' : 'em');
+      inlineInto(child, token.slice(strong ? 2 : 1, strong ? -2 : -1), source);
+      parent.append(child);
+    }
+    start = match.index + token.length;
+  }
+  text(raw.slice(start));
+}
+function readerHref(target, source) {
+  try {
+    const url = new URL(target, source || undefined);
+    if (url.protocol === 'https:' || url.protocol === 'http:') return url.href;
+  } catch {
+    // A standalone atlas may have no repository URL for relative paths.
+  }
+  return null;
+}
+function inlineText(el, source = ''){
   const raw=el.textContent;
   const task=el.tagName==='LI' ? /^[ \t]*\[([ \txX])\](?:[ \t]+|$)/.exec(raw) : null;
   el.replaceChildren();
-  if(!task){inlineInto(el,raw);return;}
+  if(!task){inlineInto(el,raw,source);return;}
   const label=make('label'), checkbox=make('input'), content=make('span');
   checkbox.type='checkbox';
   checkbox.checked=/[xX]/.test(task[1]);
   checkbox.disabled=true;
-  inlineInto(content,raw.slice(task[0].length));
+  inlineInto(content,raw.slice(task[0].length),source);
   label.append(checkbox,content);
   el.classList.add('task-list-item');
   el.append(label);
 }
 function showContext(r) {
-  document.querySelectorAll('#reader-body p,#reader-body li').forEach(inlineText);
+  document.querySelectorAll('#reader-body p,#reader-body li,#reader-body h3,#reader-body h4').forEach(el => inlineText(el, r.source));
   readerNumber = r.number;
   const box = document.querySelector('#reader-context');
   box.replaceChildren();

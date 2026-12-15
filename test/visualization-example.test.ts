@@ -88,7 +88,7 @@ describe('reader typography', () => {
   }
 
   // Run the shipped read() against a minimal DOM and return the body lookup.
-  function renderReader(body: string, page = example): (selector: string) => Element {
+  function renderReader(body: string, page = example, source = ''): (selector: string) => Element {
     const element = (tag = 'div'): Element => {
       let text = '';
       const node: Element = {
@@ -118,9 +118,9 @@ describe('reader typography', () => {
     const start = page.indexOf('function readerLines(');
     const read = page.slice(start, page.indexOf('world.addEventListener', start));
     const inline = page.slice(page.indexOf('function inlineInto'), page.indexOf('function showContext'));
-    const records = [{ number: 1, title: 'Record', lifecycle: 'implemented', description: 'Read when changing session storage.', source: '', body }];
-    runInNewContext(`${make}\n${inline}\n${read}\nread(1);\ndocument.querySelectorAll().forEach(inlineText);`, {
-      document, records, statusName: { implemented: '生效' }, nodes: [],
+    const records = [{ number: 1, title: 'Record', lifecycle: 'implemented', description: 'Read when changing session storage.', source, body }];
+    runInNewContext(`${make}\n${inline}\n${read}\nread(1);\ndocument.querySelectorAll().forEach(el => inlineText(el, records[0].source));`, {
+      URL, document, records, statusName: { implemented: '生效' }, nodes: [],
       showContext() {},
       reader: { open: false, showModal() {}, focus() {}, scrollTop: 0, dataset: {}, classList: { add() {}, remove() {}, toggle() {} } },
     });
@@ -177,6 +177,18 @@ describe('reader typography', () => {
     ]);
     const em = root.children.find((child): child is Node => 'tag' in child && child.tag === 'em')!;
     expect(em.children).toEqual([{ text: 'key' }]);
+  });
+
+  it('resolves links from the pinned record and keeps code and unsafe targets inert', () => {
+    const base = 'https://github.com/example/repo/blob/abc1234/';
+    const body = '[餐单分配](../../src/menu.ts)和[文档](https://example.org/docs) `[code](x)` [bad](javascript:alert)';
+    const paragraph = renderReader(body, example, base + 'adr/implemented/3-menu.md')('#reader-body').children[0]!;
+    expect(paragraph.children.filter(node => node.tag === 'a')).toEqual([
+      expect.objectContaining({ textContent: '餐单分配', href: base + 'src/menu.ts' }),
+      expect.objectContaining({ textContent: '文档', href: 'https://example.org/docs' }),
+    ]);
+    expect(paragraph.textContent).toBe('餐单分配和文档 [code](x) bad');
+    expect(renderReader('[local](../../src/menu.ts)')('#reader-body').textContent).toBe('local');
   });
 
   it('renders ordered lists and keeps their continuation lines', () => {
