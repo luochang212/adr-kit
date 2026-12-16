@@ -591,7 +591,9 @@ export function readRecord(record: AdrRecord): string {
   // The same regular-file rule every record reader applies (ADR 16): a record
   // swapped for a device or FIFO between listing and a lifecycle move must
   // fail loudly, not block the move forever on a stream that never ends.
-  return readRegularText(record.path, 'record');
+  // The parser accepts a leading UTF-8 BOM; normalize here too so readers that
+  // match raw front matter or print the text see the content the parser saw.
+  return readRegularText(record.path, 'record').replace(/^\uFEFF/, '');
 }
 
 export function displayName(record: Pick<AdrRecord, 'folder' | 'number' | 'title'>): string {

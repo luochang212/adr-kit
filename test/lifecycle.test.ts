@@ -7,6 +7,7 @@ import { implementCommand } from '../src/commands/implement.js';
 import { proposeCommand } from '../src/commands/propose.js';
 import { recordCommand } from '../src/commands/record.js';
 import { rejectCommand } from '../src/commands/reject.js';
+import { showCommand } from '../src/commands/show.js';
 import { supersedeCommand } from '../src/commands/supersede.js';
 import { todayStamp } from '../src/core/adr.js';
 import { initRepository, listProposals, listRecords } from '../src/core/repository.js';
@@ -226,6 +227,40 @@ describe('four-folder lifecycle', () => {
     expect(old?.folder).toBe('archived');
     expect(old?.status).toBe('superseded');
     expect(old?.supersededBy).toBe(2);
+    expect(validateRepository(root)).toEqual([]);
+  });
+
+  it('treats a record saved with a UTF-8 BOM like any other through show and every lifecycle move', () => {
+    const root = repo();
+    const withBom = (path: string): void => {
+      writeFileSync(path, '\uFEFF' + readFileSync(path, 'utf8'));
+    };
+
+    recordCommand('Use SQLite', root, 'human', 'human');
+    fillDecision(root, 1);
+    const first = listRecords(root).find((candidate) => candidate.number === 1)!;
+    withBom(first.path);
+    expect(showCommand('1', root)).not.toContain('\uFEFF');
+    archiveCommand('1', 'retired', root);
+    const archived = readFileSync(join(root, 'adr/archived/1-use-sqlite.md'), 'utf8');
+    expect(archived.startsWith('---\n')).toBe(true);
+
+    const proposalPath = fillProposal(root, 'Use JSON files');
+    withBom(proposalPath);
+    rejectCommand('Use JSON files', 'queries need SQL', root);
+    const rejected = listRecords(root).find((candidate) => candidate.folder === 'rejected');
+    expect(rejected).toBeDefined();
+    expect(readFileSync(rejected!.path, 'utf8').startsWith('---\n')).toBe(true);
+
+    recordCommand('Use Redis', root, 'human', 'human');
+    fillDecision(root, 2);
+    const second = listRecords(root).find((candidate) => candidate.number === 2)!;
+    withBom(second.path);
+    recordCommand('Use Memcached', root, 'human', 'human');
+    fillDecision(root, 3);
+    supersedeCommand('2', '3', root);
+    const superseded = readFileSync(join(root, 'adr/archived/2-use-redis.md'), 'utf8');
+    expect(superseded.startsWith('---\n')).toBe(true);
     expect(validateRepository(root)).toEqual([]);
   });
 });
