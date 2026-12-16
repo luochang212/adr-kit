@@ -1,5 +1,23 @@
 # Changelog
 
+## 0.40.0
+
+### Minor Changes
+
+- Follow-up fixes after 0.39.0, plus refreshed brand assets:
+  
+  - Validation rejects a `paths` wildcard anchored under a regular file (such as
+    `package.json/**`): the anchor existed, so it passed validation and then
+    matched no file. Breaking for records carrying that shape — run
+    `adrkit validate --all` and rewrite what it reports.
+  - A record saved with a leading UTF-8 BOM now reads consistently everywhere:
+    `archive`, `reject`, and `supersede` no longer fail on the raw front matter,
+    and `show` no longer prints the BOM.
+  - The favicon inlined into self-contained atlas pages and the README banner and
+    social preview were refreshed.
+  - The CLI and record-format docs describe the wildcard-under-a-file rule and
+    state that `--out` overwrites an existing file without confirmation.
+
 ## 0.39.0
 
 ### Minor Changes
