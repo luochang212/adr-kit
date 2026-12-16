@@ -102,7 +102,9 @@ proposal-to-decision promotion. `adrkit validate` rejects an empty or
 duplicate entry, an absolute path, a `..` segment, a backslash, leading or
 trailing whitespace, a doubled slash (`src//core/**`), the bare `.` (write
 `**` to scope the whole repository), a literal directory name (`src` names
-the directory itself, not the files inside; write `src/**`), a trailing
+the directory itself, not the files inside; write `src/**`), a wildcard under
+a regular file (`package.json/**` would validate and then never match; name
+the file itself), a trailing
 slash (a directory scope is `src/**`; `src/` matches only the literal name,
 so it would validate and then never match a file), a leading `./` (entries
 are repository-relative; `./src/**` validates and then never matches), and

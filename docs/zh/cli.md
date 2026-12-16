@@ -54,7 +54,7 @@ npm 包名是 `adr-kit`，安装的命令是 `adrkit`。
 `--format mermaid|text` 导出树的源码。旧 `--diagram` 参数已移除。
 不接受位置参数；选择记录请用 `--record <name>`。
 使用 `--out` 时，回执说明对象、格式和绝对路径，例如
-`wrote deliberation tree (html) to /path/tree.html`；不带 `--out` 时，
+`wrote deliberation tree (html) to /path/tree.html`；目标路径已有文件时会直接覆盖，不另行确认；不带 `--out` 时，
 标准输出只含产物本身。
 
 `-h, --help` 打印帮助；`-V, --version` 打印版本。不支持的选项会报错。
@@ -118,7 +118,8 @@ CLI 不能验证代码已交付或现状另有权威来源。`--tools claude` �
 - `description`：必填、非空的单行文本，说明什么情况下值得阅读。
 - `paths`（存在时）：非空、仓库相对、正斜杠、不含 `..`、不以 `./` 开头、
   不以 `/` 结尾、不重复，每个
-  静态目录锚点（无通配符时为完整路径）在仓库中仍然存在，且与仓库的实际
+  静态目录锚点（无通配符时为完整路径）在仓库中仍然存在，带通配符的条目其
+  锚点必须是目录（文件下的通配符不会命中任何文件），且与仓库的实际
   拼写完全一致——匹配在所有平台上都区分大小写。
 - 小节：按状态要求的必备标题齐全、不重复，且每个必备小节都有实际内容：
   决策要求 `Problem`、`Decision`/`Proposal`、`Alternatives considered` 和

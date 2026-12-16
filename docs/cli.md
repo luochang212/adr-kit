@@ -59,6 +59,7 @@ All three objects default to HTML. `atlas --record <name>` and
 Positional arguments are rejected; use `--record <name>` for a record.
 With `--out`, the receipt names the object, format, and absolute destination,
 for example `wrote deliberation tree (html) to /path/tree.html`.
+An existing file at that path is overwritten without confirmation.
 Without `--out`, stdout contains only the artifact.
 
 `-h, --help` prints help; `-V, --version` prints the version. Unsupported
@@ -140,9 +141,10 @@ Per record, in every mode, including archived records.
 - `description`: required, non-empty, single-line text explaining when to read the record.
 - `paths` (when present): non-empty, repository-relative, forward slashes,
   no `..`, no leading `./`, no trailing `/`, no duplicates, every static
-  directory anchor (or full literal path) still exists in the repository, and
-  spelled exactly as the repository spells it — matching is case-sensitive on
-  every platform.
+  directory anchor (or full literal path) still exists in the repository,
+  a wildcard pattern's anchor is a directory (a wildcard under a file matches
+  nothing), and every anchor is spelled exactly as the repository spells it —
+  matching is case-sensitive on every platform.
 - Sections: the required headings per status exist without duplicates, and
   every required section carries written content: `Problem`, `Decision`/
   `Proposal`, `Alternatives considered`, and `Consequences` for a decision;
