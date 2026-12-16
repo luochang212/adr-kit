@@ -139,13 +139,24 @@ function pathsIssues(root: string, path: string, record: AdrRecord): ValidationI
           path,
           message: `path "${entry}" matches nothing in the repository ("${prefix}" does not exist)`,
         });
-      } else if (!/[*?]/.test(entry) && statSync(join(root, prefix)).isDirectory()) {
-        // A literal directory name validates its own existence and then
-        // matches only the directory path, never a file inside it.
-        issues.push({
-          path,
-          message: `path "${entry}" names a directory; use "${entry}/**" to scope its files`,
-        });
+      } else {
+        const info = statSync(join(root, prefix));
+        const hasWildcard = /[*?]/.test(entry);
+        if (hasWildcard && !info.isDirectory()) {
+          // A wildcard below a regular file validates its anchor's existence
+          // and then never matches: a file has no paths beneath it.
+          issues.push({
+            path,
+            message: `path "${entry}" anchors at "${prefix}", which is a file; a wildcard below a file matches nothing`,
+          });
+        } else if (!hasWildcard && info.isDirectory()) {
+          // A literal directory name validates its own existence and then
+          // matches only the directory path, never a file inside it.
+          issues.push({
+            path,
+            message: `path "${entry}" names a directory; use "${entry}/**" to scope its files`,
+          });
+        }
       }
     }
   }

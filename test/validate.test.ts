@@ -1207,6 +1207,25 @@ describe('paths scope validation', () => {
     );
   });
 
+  it('rejects a wildcard anchored under a regular file that could never match', () => {
+    const root = makeRepo();
+    writeFileSync(join(root, 'package.json'), '{}\n');
+    writeFileSync(
+      join(folderPath(root, 'implemented'), '1-file.md'),
+      decision('1 File', { ...ACCEPTED, paths: '[package.json/**]' }),
+    );
+    const wildcard = validateCommand(root);
+    expect(wildcard.valid).toBe(false);
+    expect(wildcard.output).toContain(
+      'path "package.json/**" anchors at "package.json", which is a file; a wildcard below a file matches nothing',
+    );
+    writeFileSync(
+      join(folderPath(root, 'implemented'), '1-file.md'),
+      decision('1 File', { ...ACCEPTED, paths: '[package.json]' }),
+    );
+    expect(validateCommand(root).valid).toBe(true);
+  });
+
   it('accepts a scope with no checkable literal head', () => {
     const root = makeRepo();
     writeFileSync(
