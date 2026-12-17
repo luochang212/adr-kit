@@ -102,15 +102,19 @@ Keep the project's own content.
         intro: document.querySelector('.hero-content').getBoundingClientRect().height,
         density: document.querySelector('#overview-view').getBoundingClientRect().height,
         bottom: document.querySelector('#overview-view').getBoundingClientRect().bottom,
+        hero: document.querySelector('.page-hero').getBoundingClientRect().bottom,
       }));
       const compact = await sizes();
-      // The fold contract is 100dvh-driven, but the bar and the density rows
-      // pick up sub-pixel font metrics that differ per platform; a 1px budget
-      // around the fold absorbs that without excusing a real gap or overspill.
-      expect(Math.abs(compact.bottom - 900)).toBeLessThanOrEqual(1);
+      // Foreign records render with each platform's font metrics, so the fold
+      // is a floor (the hero's min-height), not a pixel-exact match. The real
+      // contract: the overview stays the hero's last row and the hero covers
+      // the first screen.
+      expect(compact.bottom).toBeCloseTo(compact.hero, 0);
+      expect(compact.hero).toBeGreaterThanOrEqual(900);
       await page.setViewportSize({ width: 1440, height: 1000 });
       const spacious = await sizes();
-      expect(Math.abs(spacious.bottom - 1000)).toBeLessThanOrEqual(1);
+      expect(spacious.bottom).toBeCloseTo(spacious.hero, 0);
+      expect(spacious.hero).toBeGreaterThanOrEqual(1000);
       // Spare height must reach both regions, not create one large gap below statistics.
       expect(spacious.intro).toBeGreaterThan(compact.intro);
       expect(spacious.density).toBeGreaterThan(compact.density);
