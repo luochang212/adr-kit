@@ -394,11 +394,14 @@ describe('chapter navigation stability', () => {
       querySelector: (selector: string) => selector === '.chapter-indicator' ? indicator : links[active],
       scrollTo(options: unknown) { scrolls.push(options); },
     };
-    const start = example.indexOf("const nav = document.querySelector('.chapter-links');");
+    const bar = { querySelector: () => nav, classList: { toggle() {} } };
+    const start = example.indexOf("const bar = document.querySelector('.chapter-bar');");
+    expect(start).toBeGreaterThanOrEqual(0);
     const script = example.slice(start, example.indexOf('})();</script>', start));
     runInNewContext(script, {
+      window: { scrollY: 0 },
       document: {
-        body: {}, querySelector: () => nav,
+        body: {}, querySelector: () => bar,
         addEventListener(name: string, callback: () => void) { callbacks.set(name, callback); },
       },
       CSS: { supports: () => true },

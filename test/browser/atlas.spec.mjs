@@ -192,16 +192,32 @@ for (const { language, file } of SITE_PREVIEW_PAGES) {
 }
 
 for (const theme of ['folio', 'signal']) {
-test(`${theme}: only Signal blurs content under the sticky chapter bar`, async ({ page }) => {
+test(`${theme}: sticky chapter bar blurs scrolled content and restores its initial appearance`, async ({ page }) => {
   await page.goto(artifact('zh', theme));
   const bar = page.locator('.chapter-bar');
   for (const width of [1280, 390]) {
     await page.setViewportSize({ width, height: 800 });
     await page.evaluate(() => window.scrollTo({ top: innerHeight, behavior: 'instant' }));
     expect((await bar.boundingBox()).y).toBe(0);
+    await expect(bar).toHaveCSS('backdrop-filter', theme === 'signal' ? /blur\(.+\)/ : 'blur(16px)');
+    await expect(bar).toHaveCSS('background-color', theme === 'signal' ? /^rgba\(/ : /, 0\.85\)$/);
+    await page.evaluate(() => window.scrollTo({ top: 0, behavior: 'instant' }));
     await expect(bar).toHaveCSS('backdrop-filter', theme === 'signal' ? /blur\(.+\)/ : 'none');
     await expect(bar).toHaveCSS('background-color', theme === 'signal' ? /^rgba\(/ : /^rgb\(/);
   }
+});
+
+test(`${theme}: reduced transparency keeps the chapter bar opaque on scroll`, async ({ page }) => {
+  const session = await page.context().newCDPSession(page);
+  await session.send('Emulation.setEmulatedMedia', {
+    features: [{ name: 'prefers-reduced-transparency', value: 'reduce' }],
+  });
+  await page.goto(artifact('en', theme));
+  await page.evaluate(() => window.scrollTo({ top: innerHeight, behavior: 'instant' }));
+  const bar = page.locator('.chapter-bar');
+  await expect(bar).toHaveClass(/is-scrolled/);
+  await expect(bar).toHaveCSS('backdrop-filter', 'none');
+  await expect(bar).toHaveCSS('background-color', /^rgb\(/);
 });
 
 test(`${theme}: generated theme survives reload and system appearance changes`, async ({ page }) => {
@@ -245,6 +261,19 @@ test(`${theme}: locks the page scrollbar behind the open reader`, async ({ page 
   await expect(page.locator('#reader')).not.toBeVisible();
   await expect(root).not.toHaveCSS('overflow-y', 'hidden');
   expect(await page.evaluate(() => window.scrollY)).toBe(scrollY);
+});
+test(`${theme}: back-to-top button clears the mobile map and returns below it`, async ({ page }) => {
+  await page.setViewportSize({ width: 390, height: 844 });
+  await page.goto(artifact('zh', theme));
+  const button = page.locator('#to-top');
+  const map = page.locator('#decision-map .workspace');
+  await map.evaluate(el => window.scrollBy({ top: el.getBoundingClientRect().bottom - innerHeight + 12, behavior: 'instant' }));
+  await expect(button).toBeHidden();
+  await map.evaluate(el => el.scrollIntoView({ block: 'end', behavior: 'instant' }));
+  await page.evaluate(() => window.scrollBy({ top: 200, behavior: 'instant' }));
+  await expect(button).toBeVisible();
+  await button.click();
+  await expect.poll(() => page.evaluate(() => scrollY)).toBe(0);
 });
 test(`${theme}: mobile map hides the legend while keeping controls and records usable`, async ({ page }) => {
   await page.goto(artifact('en', theme));
@@ -677,6 +706,18 @@ for (const theme of ['folio', 'signal']) test(`${theme}: hero ends at the first-
 });
 
 for (const theme of ['folio', 'signal']) {
+test(`${theme}: hero artwork stays still as the pointer moves`, async ({ page }) => {
+  await page.emulateMedia({ reducedMotion: 'no-preference' });
+  await page.setViewportSize({ width: 1280, height: 800 });
+  await page.goto(artifact('zh', theme));
+  const hero = page.locator('.hero-content');
+  const box = await hero.boundingBox();
+  for (const fraction of [.25, .75]) {
+    await page.mouse.move(box.x + box.width * fraction, box.y + box.height / 2, { steps: 5 });
+    expect(await hero.evaluate(el => getComputedStyle(el, '::before').transform)).toBe('none');
+  }
+});
+
 test(`${theme}: automatic page entrances stay inside the hero`, async ({ page }) => {
   await page.emulateMedia({ reducedMotion: 'no-preference' });
   await page.goto(artifact('en', theme));
