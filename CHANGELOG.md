@@ -1,5 +1,27 @@
 # Changelog
 
+## 0.41.0
+
+### Minor Changes
+
+- Redraw both atlas themes and harden the shared chrome:
+  
+  - Folio gains an editorial redesign: engraved contour artwork in the hero,
+    serif record ids and section numbers, a double-rule statistics band, and
+    borderless directory cards whose record id takes visual lead.
+  - Signal adds an instrument-dial backdrop behind the archive stack and cyan
+    accents on the active chapter link and top archive card.
+  - The shared chapter bar blurs scrolled content under `backdrop-filter` and
+    stays fully opaque when the system asks for reduced transparency; on small
+    screens the archive mark collapses into a compact home button.
+  - The back-to-top button now yields to the decision map instead of covering
+    it on mobile, and the hero artwork stays still as the pointer moves.
+  - Gallery screenshots in both READMEs and the theme preview are refreshed.
+  
+  The example atlas ships with `adrkit init/update` integrations, so refreshed
+  copies land on the next `adrkit update`. No record-format or CLI behavior
+  change.
+
 ## 0.40.0
 
 ### Minor Changes
