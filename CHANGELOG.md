@@ -10,7 +10,8 @@
     serif record ids and section numbers, a double-rule statistics band, and
     borderless directory cards whose record id takes visual lead.
   - Signal adds an instrument-dial backdrop behind the archive stack and cyan
-    accents on the active chapter link and top archive card.
+    accents on the active chapter link and top archive card, and its chapter
+    bar home mark becomes a skewed equalizer glyph in brighter cyan.
   - The shared chapter bar blurs scrolled content under `backdrop-filter` and
     stays fully opaque when the system asks for reduced transparency; on small
     screens the archive mark collapses into a compact home button.
