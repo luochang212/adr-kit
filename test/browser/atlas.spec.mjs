@@ -579,6 +579,24 @@ test(`${theme}: touch taps leave no focus ring on the source link`, async ({ pag
 }
 
 for (const language of ['en', 'zh']) {
+test(`signal / ${language}: desktop dial fits its painting area and the page`, async ({ page }) => {
+  await page.goto(artifact(language, 'signal'));
+  for (const [width, height] of [[1631, 921], [2560, 1440], [1280, 720], [768, 1024]]) {
+    await page.setViewportSize({ width, height });
+    const dial = await page.locator('.hero-content').evaluate(el => {
+      const style = getComputedStyle(el, '::before');
+      return {
+        size: style.backgroundSize, position: style.backgroundPosition,
+        right: el.getBoundingClientRect().left + parseFloat(style.left) + parseFloat(style.width),
+        available: document.documentElement.clientWidth,
+      };
+    });
+    expect(dial.size).toBe('contain');
+    expect(dial.position).toBe('50% 50%');
+    expect(dial.right).toBeLessThanOrEqual(dial.available);
+  }
+});
+
 test(`signal / ${language}: hero retains hierarchy and fits desktop and mobile`, async ({ page }) => {
   await page.addInitScript(() => { Math.random = () => .999999; });
   for (const width of [1440, 768, 390, 320]) {
