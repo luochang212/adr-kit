@@ -224,6 +224,11 @@ Body.
     expect(() => proposeCommand('1 Use SQLite', root)).toThrow(/must not start with a number/);
   });
 
+  it('rejects an empty creation title', () => {
+    const root = makeRepo();
+    expect(() => proposeCommand('   ', root)).toThrow(/title must not be empty/);
+  });
+
   it('numbers implemented without zero padding (1, not 0001)', () => {
     const root = makeRepo();
     proposeCommand('Use SQLite', root);
