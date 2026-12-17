@@ -1,6 +1,8 @@
 import { parse, stringify } from 'yaml';
 import {
   FRONT_MATTER_ORDER,
+  PROPOSAL_SECTIONS,
+  CONSEQUENCE_HEADINGS,
   hasMeaningfulBody,
   PROPOSAL_ERA_HEADINGS,
   section,
@@ -10,23 +12,8 @@ import {
   type RaisedBy,
 } from './adr.js';
 
-/** Proposal sections that survive the mechanical implementation rewrite. */
-const PRESERVED_SECTIONS = [
-  'Problem',
-  'Proposal',
-  'Alternatives considered',
-  'Acceptance criteria',
-  'Risks',
-];
-
-/**
- * Proposal-era leftovers the implementation rewrite cannot fold anywhere. The full
- * PROPOSAL_ERA_HEADINGS set is wider (it also names Proposal/Acceptance
- * criteria/Risks, which the rewrite folds into Decision/Consequences); only
- * these headings are genuinely dropped, with a warning.
- */
 const DROPPED_SECTION_HEADINGS = PROPOSAL_ERA_HEADINGS.filter(
-  (heading) => !PRESERVED_SECTIONS.includes(heading),
+  (heading) => !PROPOSAL_SECTIONS.includes(heading),
 );
 
 /**
@@ -193,15 +180,10 @@ export function proposalToDecision(
   const problem = sectionBody(proposal, 'Problem');
   const decision = sectionBody(proposal, 'Proposal');
   const alternatives = sectionBody(proposal, 'Alternatives considered');
-  const acceptance = sectionBody(proposal, 'Acceptance criteria');
-  const risks = sectionBody(proposal, 'Risks');
-
   const consequences: string[] = [];
-  if (hasMeaningfulBody(acceptance)) {
-    consequences.push('### Verification', '', acceptance, '');
-  }
-  if (hasMeaningfulBody(risks)) {
-    consequences.push('### Trade-offs', '', risks, '');
+  for (const [from, to] of CONSEQUENCE_HEADINGS) {
+    const body = sectionBody(proposal, from);
+    if (hasMeaningfulBody(body)) consequences.push(`### ${to}`, '', body, '');
   }
   if (consequences.length === 0) {
     consequences.push('_No consequences recorded._', '');
@@ -213,7 +195,7 @@ export function proposalToDecision(
   // being dropped: a lifecycle move must never lose written content silently.
   const passthrough = proposal.sections.filter(
     (candidate) =>
-      !PRESERVED_SECTIONS.includes(candidate.heading) &&
+      !PROPOSAL_SECTIONS.includes(candidate.heading) &&
       !DROPPED_SECTION_HEADINGS.includes(candidate.heading),
   );
 

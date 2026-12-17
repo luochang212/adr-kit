@@ -1,9 +1,8 @@
-import { existsSync, rmSync } from 'node:fs';
+import { existsSync } from 'node:fs';
 import { join } from 'node:path';
-import { hasMeaningfulBody, parseAdrText, section, type DecidedBy, type RaisedBy } from '../core/adr.js';
+import { CONSEQUENCE_HEADINGS, hasMeaningfulBody, parseAdrText, section, type DecidedBy, type RaisedBy } from '../core/adr.js';
 import { requireRoot } from '../core/config.js';
-import { readRegularText } from '../core/files.js';
-import { folderPath, listRecords, nextDecisionNumber, readRecord, removeRecord, resolveProposed, writeRecord } from '../core/repository.js';
+import { finishProposalMove, folderPath, nextDecisionNumber, readRecord, removeRecord, lookupRecord, writeRecord } from '../core/repository.js';
 import { droppedSections, proposalToDecision } from '../core/templates.js';
 import { formatIssues, validateRecord, validateRecordReferences } from '../core/validate.js';
 
@@ -19,7 +18,7 @@ export function implementCommand(
   raisedBy: RaisedBy,
 ): string {
   const root = requireRoot(cwd);
-  const proposal = resolveProposed(root, query);
+  const { record: proposal, allRecords } = lookupRecord(root, query, 'proposal');
   if (/^\d+\s+/.test(proposal.title)) {
     throw new Error('proposal title must not start with a number; ADR Kit assigns decision numbers');
   }
@@ -28,7 +27,7 @@ export function implementCommand(
   // structure plus cross-references. A proposal citing a missing decision must
   // be refused here too, or promotion would create a record that fails
   // validation the moment it lands.
-  const records = listRecords(root);
+  const records = allRecords();
   const issues = [
     ...validateRecord(root, proposal),
     ...validateRecordReferences(root, proposal, records),
@@ -64,7 +63,7 @@ export function implementCommand(
     );
   }
 
-  const number = nextDecisionNumber(root);
+  const number = nextDecisionNumber(root, records);
   const fileName = `${number}-${slug}.md`;
   const path = join(folderPath(root, 'implemented'), fileName);
   if (existsSync(path)) {
@@ -82,32 +81,8 @@ export function implementCommand(
     throw new Error(`proposal cannot become a valid implemented decision:\n${formatIssues(generatedIssues)}`);
   }
   writeRecord(root, 'implemented', fileName, content);
-  try {
-    removeRecord(proposal);
-  } catch (error) {
-    if (!existsSync(proposal.path)) {
-      // The proposal is gone: another run of this promotion completed it, and
-      // the staged decision is that move's result, not ours to roll back.
-      return `implemented adr/proposed/${proposal.fileName} as adr/implemented/${fileName}`;
-    }
-    // The staged decision is rolled back so the proposal does not end up with
-    // two decisions: the number this attempt took is already journaled, so a
-    // retry allocates the next one. The proposal itself is untouched. Same
-    // boundary retireRecord holds for archive and supersede.
-    // Roll back only bytes this call staged: a concurrent move may have
-    // staged its own record under the same name after ours.
-    try {
-      if (readRegularText(path, 'record') === content) rmSync(path, { force: true });
-    } catch {
-      // A file we cannot read back is not ours to delete.
-    }
-    const detail = error instanceof Error ? error.message : String(error);
-    throw new Error(
-      `staged adr/implemented/${fileName}, but removing the proposal failed: ${detail}. The proposal is still in adr/proposed/; resolve the error and run implement again`,
-      { cause: error },
-    );
-  }
   let output = `implemented adr/proposed/${proposal.fileName} as adr/implemented/${fileName}`;
+  if (finishProposalMove(proposal, path, content, 'implement') === 'already-gone') return output;
   if (proposal.introProse !== undefined) {
     output += '\nwarning: dropped prose between the title and the first section; move it under a section to keep it';
   }
@@ -118,11 +93,8 @@ export function implementCommand(
       .join(', ')}`;
   }
   const folded: string[] = [];
-  if (hasMeaningfulBody(section(proposal, 'Acceptance criteria'))) {
-    folded.push('## Acceptance criteria -> ### Verification');
-  }
-  if (hasMeaningfulBody(section(proposal, 'Risks'))) {
-    folded.push('## Risks -> ### Trade-offs');
+  for (const [from, to] of CONSEQUENCE_HEADINGS) {
+    if (hasMeaningfulBody(section(proposal, from))) folded.push(`## ${from} -> ### ${to}`);
   }
   if (folded.length > 0) {
     output += `\nwarning: folded ${folded.join(', ')} under ## Consequences; rewrite the new subsections as present-tense shipped facts before validating.`;

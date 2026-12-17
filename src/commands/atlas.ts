@@ -8,8 +8,8 @@ import { buildDecisionGraph } from '../core/graph.js';
 import { renderDecisionAtlas } from '../core/decision-atlas.js';
 import { selectAtlasTheme } from '../core/atlas-theme.js';
 import { listRecords } from '../core/repository.js';
-import { graphCommand } from './graph.js';
-import { treeCommand } from './tree.js';
+import { renderMap } from './graph.js';
+import { renderTree } from './tree.js';
 
 /** The installed decision-atlas template the atlas renders into. */
 const TEMPLATE_PATH = fileURLToPath(
@@ -42,8 +42,8 @@ function isFormat(value: string): value is AtlasFormat {
   return (FORMATS as readonly string[]).includes(value);
 }
 
-function writeTarget(output: string, cwd: string, out: string | undefined, object: 'decision atlas' | 'deliberation tree', format: string): string {
-  if (out === undefined) return output;
+function outputPath(cwd: string, out?: string): string | undefined {
+  if (out === undefined) return undefined;
   if (out.trim().length === 0) {
     throw new Error('--out must name a file, not be empty');
   }
@@ -55,6 +55,11 @@ function writeTarget(output: string, cwd: string, out: string | undefined, objec
   if (!existsSync(dirname(target))) {
     throw new Error(`--out directory does not exist: ${dirname(target)}`);
   }
+  return target;
+}
+
+function writeTarget(output: string, target: string | undefined, object: string, format: AtlasFormat): string {
+  if (target === undefined) return output;
   writeFileSync(target, output);
   return `wrote ${object} (${format}) to ${target}`;
 }
@@ -76,19 +81,26 @@ export function normalizeRepositoryUrl(value: string): string {
     .replace(/\.git$/, '');
 }
 
-/** The repository's browser URL: package metadata first, then the origin remote. */
-function repositoryUrl(root: string): string {
-  const manifest = join(root, 'package.json');
-  if (existsSync(manifest)) {
+function projectMetadata(root: string) {
+  let manifest: { name?: unknown; repository?: unknown } = {};
+  const path = join(root, 'package.json');
+  if (existsSync(path)) {
     try {
-      const repository = (JSON.parse(readFileSync(manifest, 'utf8')) as { repository?: unknown }).repository;
-      const url = typeof repository === 'string' ? repository
-        : (repository as { url?: unknown } | undefined)?.url;
-      if (typeof url === 'string' && url.length > 0) return normalizeRepositoryUrl(url);
+      manifest = JSON.parse(readFileSync(path, 'utf8')) ?? {};
     } catch {
-      // A malformed or absent package.json is not a reason to fail the atlas.
+      // Malformed package metadata falls back to Git.
     }
   }
+  const { name, repository } = manifest;
+  const url = typeof repository === 'string' ? repository
+    : (repository as { url?: unknown } | undefined)?.url;
+  return {
+    projectName: typeof name === 'string' && name ? name : projectName(root),
+    repositoryUrl: typeof url === 'string' && url ? normalizeRepositoryUrl(url) : originUrl(root),
+  };
+}
+
+function originUrl(root: string): string {
   try {
     return normalizeRepositoryUrl(execFileSync('git', ['remote', 'get-url', 'origin'], {
       cwd: root, encoding: 'utf8', stdio: ['ignore', 'pipe', 'ignore'],
@@ -104,15 +116,6 @@ function repositoryUrl(root: string): string {
  * subdirectory that holds it.
  */
 function projectName(root: string): string {
-  const manifest = join(root, 'package.json');
-  if (existsSync(manifest)) {
-    try {
-      const name = (JSON.parse(readFileSync(manifest, 'utf8')) as { name?: unknown }).name;
-      if (typeof name === 'string' && name.length > 0) return name;
-    } catch {
-      // Fall through to the repository name.
-    }
-  }
   try {
     return basename(gitToplevel(root));
   } catch {
@@ -146,25 +149,20 @@ export function atlasCommand(cwd: string, options: AtlasOptions = {}): string {
     throw new Error('--theme applies to the decision atlas page, not --record or --map');
   }
   if (options.record !== undefined) {
-    if (!(TREE_FORMATS as readonly string[]).includes(format)) {
+    if (format === 'dot') {
       throw new Error(`a deliberation tree supports only ${TREE_FORMATS.join(', ')}`);
     }
     if (options.formalOnly === true) {
       throw new Error('--formal-only requires --map');
     }
-    const output = treeCommand(options.record, cwd, { [format]: true });
-    return writeTarget(output, cwd, options.out, 'deliberation tree', format);
+    const output = renderTree(options.record, root, format);
+    return writeTarget(output, outputPath(cwd, options.out), 'deliberation tree', format);
   }
 
   if (options.map === true) {
-    const flags = {
-      formalOnly: options.formalOnly,
-      out: options.out,
-    };
-    return graphCommand(cwd, format === 'mermaid' ? { ...flags, mermaid: true }
-      : format === 'dot' ? { ...flags, dot: true }
-      : format === 'text' ? { ...flags, text: true }
-      : { ...flags, html: true });
+    // Map links depend on the destination, so resolve it before rendering.
+    const target = outputPath(cwd, options.out);
+    return writeTarget(renderMap(root, format, options.formalOnly, target), target, 'decision map', format);
   }
 
   if (format !== 'html') {
@@ -180,10 +178,9 @@ export function atlasCommand(cwd: string, options: AtlasOptions = {}): string {
     records,
     graph: buildDecisionGraph(records),
     commit: gitHead(root) ?? 'HEAD',
-    repositoryUrl: repositoryUrl(root),
-    projectName: projectName(root),
+    ...projectMetadata(root),
     language: options.lang === 'zh' ? 'zh' : 'en',
     theme,
   });
-  return writeTarget(page, cwd, options.out, 'decision atlas', format);
+  return writeTarget(page, outputPath(cwd, options.out), 'decision atlas', format);
 }

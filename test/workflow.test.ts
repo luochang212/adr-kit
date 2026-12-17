@@ -1,4 +1,4 @@
-import { mkdtempSync, rmSync, writeFileSync } from 'node:fs';
+import { readFileSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { tmpdir } from 'node:os';
 import { afterEach, describe, expect, it } from 'vitest';
@@ -160,6 +160,11 @@ Body.
     expect(output).not.toContain('--decided-by human   # promote to a decision');
     expect(output).not.toContain(`adrkit implement ${sqlite.fileName}`);
     expect(output).toContain('adrkit validate');
+
+    writeFileSync(plugin.path, readFileSync(plugin.path, 'utf8').replace('Body.', 'See ADR 999.'));
+    const broken = instructionsCommand(root);
+    expect(broken).toContain(`✗ ${plugin.fileName}   body references decision 999, which does not exist`);
+    expect(broken).not.toContain(`adrkit implement ${plugin.fileName}`);
   });
 
   it('marks readiness per pending proposal in the text steer', () => {

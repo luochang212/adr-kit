@@ -1,6 +1,5 @@
 import { ADR_DIR, CONFIG_FILE, findRoot, installedWithNotice, joinNotices, readConfigSafe, withNotice } from '../core/config.js';
-import { listRecords } from '../core/repository.js';
-import { formatIssues, validateRecord, validateRecordReferences, validateRepository } from '../core/validate.js';
+import { formatIssues, inspectRepository } from '../core/validate.js';
 import { unshapedNotesLine } from '../core/notes.js';
 import { standingOrdersNote } from '../core/tool-integrations.js';
 import { VERSION } from '../version.js';
@@ -20,18 +19,12 @@ export function instructionsCommand(cwd: string): string {
     config === undefined ? undefined : installedWithNotice(config, VERSION),
     config === undefined || config.tools?.length === 0 ? undefined : standingOrdersNote(root),
   ]);
-  const issues = validateRepository(root);
+  const { issues, records, proposalErrors } = inspectRepository(root);
   // Every reachable output of this command opens with the purpose anchor, not
   // only the happy paths: an agent fixing issues needs the same re-binding.
   const validationIssues = () =>
     withNotice(`${PURPOSE_LINE}\n\nThe repository has validation issues.\n\n${formatIssues(issues)}\n\nNext:\n  adrkit validate`, notice);
   const notes = unshapedNotesLine(root);
-  let records;
-  try {
-    records = listRecords(root);
-  } catch {
-    return validationIssues();
-  }
   const proposed = records.filter((record) => record.folder === 'proposed');
   if (issues.some((issue) => issue.path === `${ADR_DIR}/${CONFIG_FILE}`)) {
     return validationIssues();
@@ -44,9 +37,9 @@ export function instructionsCommand(cwd: string): string {
     ];
     const ready: string[] = [];
     for (const record of proposed) {
-      const recordIssues = [...validateRecord(root, record), ...validateRecordReferences(root, record, records)];
-      if (recordIssues.length === 0) ready.push(record.fileName);
-      lines.push(`  ${recordIssues.length === 0 ? '✓' : '✗'} ${record.fileName}   ${recordIssues.length === 0 ? 'validated - ready after shipping' : recordIssues[0]!.message}`);
+      const error = proposalErrors.get(record);
+      if (error === undefined) ready.push(record.fileName);
+      lines.push(`  ${error === undefined ? '✓' : '✗'} ${record.fileName}   ${error ?? 'validated - ready after shipping'}`);
     }
     if (notes.length > 0) lines.push('', notes);
     if (issues.length > 0) lines.push('', 'Repository validation issues:', formatIssues(issues));

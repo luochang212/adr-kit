@@ -223,7 +223,14 @@ export function folderPath(root: string, folder: AdrFolder): string {
 }
 
 export function listRecords(root: string, folders: readonly AdrFolder[] = FOLDERS): AdrRecord[] {
+  return scanRecords(root, folders).records;
+}
+
+// Targeted reads tolerate broken siblings. Keep the first failure for callers
+// that subsequently need a complete inventory for reference checks.
+function scanRecords(root: string, folders: readonly AdrFolder[], needle?: string) {
   const records: AdrRecord[] = [];
+  let failure: Error | undefined;
   for (const folder of folders) {
     const dir = folderPath(root, folder);
     if (!existsSync(dir)) continue;
@@ -236,10 +243,17 @@ export function listRecords(root: string, folders: readonly AdrFolder[] = FOLDER
         records.push(record);
       } catch (error) {
         const message = error instanceof Error ? error.message : String(error);
-        throw new Error(`failed to parse ${relative(root, path)}: ${message}`);
+        const problem = new Error(`failed to parse ${relative(root, path)}: ${message}`);
+        const number = folder === 'implemented' || folder === 'archived'
+          ? decisionNumberFromFileName(entry.replace(/\.md$/, ''))
+          : undefined;
+        if (needle === undefined || fileNameMatchesQuery(entry, needle) ||
+            (number !== undefined && String(number) === needle)) throw problem;
+        failure ??= problem;
       }
     }
   }
+  if (failure) return { records, failure };
   records.sort((a, b) => {
     const folderOrder = (folder: AdrFolder) => FOLDERS.indexOf(folder);
     const folderDelta = folderOrder(a.folder) - folderOrder(b.folder);
@@ -247,7 +261,7 @@ export function listRecords(root: string, folders: readonly AdrFolder[] = FOLDER
     if (a.number !== undefined && b.number !== undefined) return a.number - b.number;
     return a.fileName.localeCompare(b.fileName);
   });
-  return records;
+  return { records, failure };
 }
 
 export function listProposals(root: string): AdrRecord[] {
@@ -258,40 +272,6 @@ function fileNameMatchesQuery(fileName: string, needle: string): boolean {
   const bareName = fileName.replace(/\.md$/, '');
   const slug = bareName.replace(/^\d{4}-\d{2}-\d{2}-/, '').replace(/^\d+-/, '');
   return fileName === needle || bareName === needle || slug === needle;
-}
-
-/**
- * Fallback scan for resolveRecord when listRecords throws on a corrupt
- * record: parse what we can so a query for a healthy record still resolves.
- * A corrupt file whose name matches the query re-throws its parse error,
- * since that is the record the caller asked for.
- */
-function listRecordsForResolve(root: string, needle: string): AdrRecord[] {
-  const records: AdrRecord[] = [];
-  for (const folder of FOLDERS) {
-    const dir = folderPath(root, folder);
-    if (!existsSync(dir)) continue;
-    for (const entry of readdirSync(dir)) {
-      if (!entry.endsWith('.md')) continue;
-      const path = join(dir, entry);
-      try {
-        const record = parseAdrFile(path);
-        record.folder = folder;
-        records.push(record);
-      } catch (error) {
-        const bareName = entry.replace(/\.md$/, '');
-        const number = folder === 'implemented' || folder === 'archived'
-          ? decisionNumberFromFileName(bareName)
-          : undefined;
-        const isTarget = fileNameMatchesQuery(entry, needle) || (number !== undefined && String(number) === needle);
-        if (isTarget) {
-          const message = error instanceof Error ? error.message : String(error);
-          throw new Error(`failed to parse ${relative(root, path)}: ${message}`);
-        }
-      }
-    }
-  }
-  return records;
 }
 
 /**
@@ -310,15 +290,21 @@ function exactlyOne<T extends Pick<AdrRecord, 'path'>>(root: string, query: stri
   return candidates[0]!;
 }
 
-export function resolveRecord(root: string, query: string): AdrRecord {
+export function lookupRecord(root: string, query: string, kind: 'ADR' | 'proposal' = 'ADR') {
   const needle = query.trim();
-  let records: AdrRecord[];
-  try {
-    records = listRecords(root);
-  } catch {
-    records = listRecordsForResolve(root, needle);
-  }
-  return resolveRecordFromInventory(root, query, records);
+  const { records, failure } = scanRecords(root, FOLDERS, needle);
+  const scope = kind === 'proposal' ? records.filter(record => record.folder === 'proposed') : records;
+  return {
+    record: resolveRecordFromInventory(root, query, scope, kind),
+    allRecords() {
+      if (failure) throw failure;
+      return records;
+    },
+  };
+}
+
+export function resolveRecord(root: string, query: string): AdrRecord {
+  return lookupRecord(root, query).record;
 }
 
 /** The records a CLI query can name: file name, bare slug, title, or number. */
@@ -346,10 +332,10 @@ function recordMatchesQuery(
 }
 
 export function resolveRecordFromInventory<T extends Pick<AdrRecord, 'path' | 'fileName' | 'title' | 'folder' | 'number'>>(
-  root: string, query: string, records: readonly T[],
+  root: string, query: string, records: readonly T[], label = 'ADR',
 ): T {
   const needle = query.trim();
-  return exactlyOne(root, query, records.filter((record) => recordMatchesQuery(record, needle)), 'ADR');
+  return exactlyOne(root, query, records.filter((record) => recordMatchesQuery(record, needle)), label);
 }
 
 /**
@@ -362,12 +348,7 @@ export function resolveRecordFromInventory<T extends Pick<AdrRecord, 'path' | 'f
  */
 export function resolveRecordForRetirement(root: string, query: string): AdrRecord {
   const needle = query.trim();
-  let records: AdrRecord[];
-  try {
-    records = listRecords(root);
-  } catch {
-    records = listRecordsForResolve(root, needle);
-  }
+  const { records } = scanRecords(root, FOLDERS, needle);
   const candidates = records.filter((record) => recordMatchesQuery(record, needle));
   const sources = candidates.filter((record) => record.folder === 'implemented');
   const pared = candidates.filter((record) =>
@@ -440,9 +421,9 @@ export function journalRemovedDecisionNumber(root: string, number: number): void
   appendDecisionNumber(root, number);
 }
 
-export function nextDecisionNumber(root: string): number {
+export function nextDecisionNumber(root: string, records = listRecords(root)): number {
   let max = 0;
-  for (const record of listRecords(root)) {
+  for (const record of records) {
     if ((record.folder === 'implemented' || record.folder === 'archived') && (record.number ?? 0) > max) {
       max = record.number ?? 0;
     }
@@ -568,23 +549,37 @@ export function removeRecord(record: AdrRecord): void {
   rmSync(record.path, { force: true });
 }
 
-export function resolveProposed(root: string, query: string): AdrRecord {
-  const needle = query.trim();
-  let records: AdrRecord[];
+/** Only a readable, byte-matched destination can be resumed or rolled back. */
+export function readStagedRecord(path: string): string | undefined {
   try {
-    records = listRecords(root);
+    return readRegularText(path, 'record');
   } catch {
-    // Same corrupt-tree fallback as resolveRecord and resolveRecordForRetirement:
-    // a query for a healthy proposal still resolves when an unrelated record
-    // elsewhere fails to parse.
-    records = listRecordsForResolve(root, needle);
+    return undefined;
   }
-  const candidates = records.filter((record) =>
-    record.folder === 'proposed' &&
-    (fileNameMatchesQuery(record.fileName, needle) ||
-      record.title === needle ||
-      `# ADR: ${record.title}` === needle));
-  return exactlyOne(root, query, candidates, 'proposal');
+}
+
+/** Finish a staged promotion or rejection. A concurrent completion owns the
+ * destination. Otherwise roll back only unchanged bytes from this attempt. */
+export function finishProposalMove(
+  proposal: AdrRecord, target: string, content: string, command: 'implement' | 'reject',
+): 'removed' | 'already-gone' {
+  try {
+    removeRecord(proposal);
+    return 'removed';
+  } catch (error) {
+    if (!existsSync(proposal.path)) return 'already-gone';
+    try {
+      if (readStagedRecord(target) === content) rmSync(target, { force: true });
+    } catch {
+      // Preserve the original removal error if rollback also fails.
+    }
+    const detail = error instanceof Error ? error.message : String(error);
+    const destination = `adr/${basename(dirname(target))}/${basename(target)}`;
+    throw new Error(
+      `staged ${destination}, but removing the proposal failed: ${detail}. The proposal is still in adr/proposed/; resolve the error and run ${command} again`,
+      { cause: error },
+    );
+  }
 }
 
 export function readRecord(record: AdrRecord): string {

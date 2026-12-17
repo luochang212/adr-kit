@@ -29,6 +29,18 @@ afterEach(() => {
 });
 
 describe('regressions', () => {
+  it('ignores broken siblings only for lookup and reports a broken target by name', () => {
+    const root = makeRepo();
+    proposeCommand('Healthy', root);
+    const dir = folderPath(root, 'implemented');
+    writeFileSync(join(dir, '1-first.md'), 'bad');
+    writeFileSync(join(dir, '2-second.md'), 'bad');
+    expect(showCommand('Healthy', root)).toContain('# ADR: Healthy');
+    expect(validateCommand(root, 'Healthy').output).toContain('1-first.md');
+    expect(() => showCommand('2', root)).toThrow(/2-second.md/);
+  });
+
+
   it('shows an implemented record without duplicating the number', () => {
     const root = makeRepo();
     writeFileSync(

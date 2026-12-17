@@ -1,5 +1,5 @@
 import { ADR_DIR, requireRoot } from '../core/config.js';
-import { listRecords, relativePath, resolveRecord } from '../core/repository.js';
+import { relativePath, lookupRecord } from '../core/repository.js';
 import {
   formatIssues,
   validateRecord,
@@ -15,10 +15,10 @@ export interface ValidateResult {
 export function validateCommand(cwd: string, query?: string): ValidateResult {
   const root = requireRoot(cwd);
   if (query !== undefined && query.trim().length > 0) {
-    const record = resolveRecord(root, query);
+    const { record, allRecords } = lookupRecord(root, query);
     const issues = validateRecord(root, record);
     try {
-      issues.push(...validateRecordReferences(root, record, listRecords(root)));
+      issues.push(...validateRecordReferences(root, record, allRecords()));
     } catch (error) {
       // An unparseable sibling must not crash single-record validation;
       // report it like the repository-wide check does.

@@ -2,18 +2,12 @@ import { existsSync } from 'node:fs';
 import { join } from 'node:path';
 import { readConfig, requireRoot } from '../core/config.js';
 import { folderPath, writeRecord } from '../core/repository.js';
-import { assertSingleLineTitle, parseAdrText, todayStamp } from '../core/adr.js';
+import { creationTitle, parseAdrText, todayStamp } from '../core/adr.js';
 import { PATHS_TIP, proposalTemplate } from '../core/templates.js';
 import { slugify } from '../core/slug.js';
 
 export function proposeCommand(title: string, cwd: string): string {
-  const trimmed = assertSingleLineTitle(title.trim());
-  if (trimmed.length === 0) {
-    throw new Error('title must not be empty');
-  }
-  if (/^\d+\s+/.test(trimmed)) {
-    throw new Error('title must not start with a number; ADR Kit assigns decision numbers');
-  }
+  const trimmed = creationTitle(title);
   const root = requireRoot(cwd);
   const slug = slugify(trimmed);
   const stamp = todayStamp();

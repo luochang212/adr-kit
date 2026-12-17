@@ -1,5 +1,5 @@
 import { installedWithNotice, joinNotices, readConfigSafe, requireRoot, withNotice } from '../core/config.js';
-import { displayName, inventoryTotalsLine, listRecords, relativePath } from '../core/repository.js';
+import { displayName, FOLDERS, inventoryTotalsLine, listRecords, relativePath } from '../core/repository.js';
 import { unshapedNotesLine } from '../core/notes.js';
 import { VERSION } from '../version.js';
 
@@ -21,7 +21,7 @@ export function listCommand(cwd: string): string {
   }
 
   const lines: string[] = [];
-  for (const folder of ['proposed', 'implemented', 'rejected', 'archived'] as const) {
+  for (const folder of FOLDERS) {
     const group = records.filter((record) => record.folder === folder);
     if (group.length === 0) continue;
     lines.push(folder[0]!.toUpperCase() + folder.slice(1), '');

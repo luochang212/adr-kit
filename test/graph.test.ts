@@ -6,8 +6,8 @@ import { pathToFileURL } from 'node:url';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { main } from '../src/cli.js';
 import { atlasCommand, normalizeRepositoryUrl } from '../src/commands/atlas.js';
-import { graphCommand } from '../src/commands/graph.js';
-import { treeCommand } from '../src/commands/tree.js';
+import { renderMap } from '../src/commands/graph.js';
+import { renderTree } from '../src/commands/tree.js';
 import { initCommand } from '../src/commands/init.js';
 import { buildDecisionGraph } from '../src/core/graph.js';
 import { renderDecisionMapHtml } from '../src/core/graph-html.js';
@@ -126,12 +126,12 @@ function fixtureRepo(): string {
   return root;
 }
 
-describe('graphCommand formats', () => {
+describe('renderMap formats', () => {
   it('emits an exact Mermaid document by default', () => {
     const root = makeRepo();
     writeDecision(root, 1, 'First', { date: '2026-08-17' });
     writeDecision(root, 2, 'Second', { date: '2026-08-17', decisionBody: 'Builds on ADR-1.' });
-    expect(graphCommand(root, {})).toBe(`flowchart LR
+    expect(renderMap(root, 'mermaid')).toBe(`flowchart LR
   subgraph D20260817["2026-08-17 (2)"]
     direction TB
     n1["1 First"]
@@ -146,12 +146,12 @@ describe('graphCommand formats', () => {
   click n1 "adr/implemented/1-first.md"
   click n2 "adr/implemented/2-second.md"`);
     // references only — no formal edges, so no linkStyle is emitted
-    expect(graphCommand(root, {})).not.toContain('linkStyle');
+    expect(renderMap(root, 'mermaid')).not.toContain('linkStyle');
   });
 
   it('groups by date, styles superseded nodes, and links formal and mined edges', () => {
     const root = fixtureRepo();
-    const output = graphCommand(root, {});
+    const output = renderMap(root, 'mermaid');
     expect(output).toContain('subgraph D20260817["2026-08-17 (2)"]');
     expect(output).toContain('subgraph D20260819["2026-08-19 (1)"]');
     expect(output).toContain('n1 ==>|superseded by| n3');
@@ -175,7 +175,7 @@ describe('graphCommand formats', () => {
     writeDecision(root, 2, 'Old2', { date: '2026-08-17', status: 'superseded', supersededBy: 4 });
     writeDecision(root, 3, 'New1', { date: '2026-08-19', decisionBody: 'Builds on ADR-1.' });
     writeDecision(root, 4, 'New2', { date: '2026-08-19', decisionBody: 'Builds on ADR-3.' });
-    const output = graphCommand(root, {});
+    const output = renderMap(root, 'mermaid');
     expect(output).toContain('linkStyle 0 stroke-dasharray:11 7');
     expect(output).toContain('linkStyle 1 stroke-dasharray:11 7');
     expect(output).toContain('n1 ==>|superseded by| n3');
@@ -187,7 +187,7 @@ describe('graphCommand formats', () => {
 
   it('emits a Graphviz digraph with --dot', () => {
     const root = fixtureRepo();
-    const output = graphCommand(root, { dot: true });
+    const output = renderMap(root, 'dot');
     expect(output.startsWith('digraph decisions {')).toBe(true);
     expect(output).toContain('rankdir=LR');
     expect(output).toContain('label="2026-08-17 (2)"');
@@ -217,17 +217,15 @@ describe('graphCommand formats', () => {
     expect(graph.supersedeEdges).toEqual([{ from: 1, to: 3 }]);
   });
 
-  it('rejects conflicting format flags naming both', () => {
+  it('rejects multiple encodings passed as one map format', () => {
     const root = makeRepo();
-    expect(() => graphCommand(root, { mermaid: true, dot: true })).toThrow(
-      /--mermaid and --dot are mutually exclusive/,
-    );
+    expect(() => atlasCommand(root, { map: true, format: 'mermaid,dot' })).toThrow(/--format expects/);
   });
 
   it('requires an ADR Kit repository', () => {
     const empty = mkdtempSync(join(tmpdir(), 'adrkit-empty-'));
     tempDirs.push(empty);
-    expect(() => graphCommand(empty, {})).toThrow(/no ADR Kit repository found/);
+    expect(() => atlasCommand(empty, { map: true })).toThrow(/no ADR Kit repository found/);
   });
 
   it('excludes drafts from the graph', () => {
@@ -307,7 +305,7 @@ describe('cli atlas surface', () => {
     expect(page).not.toContain('id="reader"');
     expect(atlasCommand(root, { record: '1', format: 'html' })).toBe(page);
     for (const format of ['html', 'mermaid', 'text']) {
-      expect(atlasCommand(root, { record: '1', format })).toBe(treeCommand('1', root, { [format]: true }));
+      expect(atlasCommand(root, { record: '1', format })).toBe(renderTree('1', root, format));
     }
     expect(() => atlasCommand(root, { record: '1', format: 'dot' })).toThrow(/supports only/);
   });
@@ -341,11 +339,11 @@ describe('cli atlas surface', () => {
     for (const format of ['mermaid', 'dot', 'text']) {
       expect(() => atlasCommand(root, { format })).toThrow(/--map/);
       expect(atlasCommand(root, { map: true, format })).toBe(
-        graphCommand(root, { [format]: true }),
+        renderMap(root, format),
       );
     }
-    expect(atlasCommand(root, { map: true, format: 'text', tag: 'storage', formalOnly: true })).toBe(
-      graphCommand(root, { text: true, tag: 'storage', formalOnly: true }),
+    expect(atlasCommand(root, { map: true, format: 'text', formalOnly: true })).toBe(
+      renderMap(root, 'text', true),
     );
     for (const format of [undefined, 'html']) {
       const page = atlasCommand(root, { map: true, format });
@@ -488,7 +486,7 @@ describe('created grouping, descriptions, and tree output', () => {
     const root = makeRepo();
     writeDecision(root, 1, 'Founding', { date: '2026-08-19', created: '2026-08-17' });
     writeDecision(root, 2, 'Later', { date: '2026-08-19' });
-    const output = graphCommand(root, {});
+    const output = renderMap(root, 'mermaid');
     expect(output).toContain('subgraph D20260817["2026-08-17 (1)"]');
     expect(output).toContain('subgraph D20260819["2026-08-19 (1)"]');
   });
@@ -498,7 +496,7 @@ describe('created grouping, descriptions, and tree output', () => {
     writeDecision(root, 1, 'Old', { date: '2026-08-19', created: '2026-08-17', status: 'superseded', supersededBy: 3, description: 'Read when changing this fixture decision.' });
     writeDecision(root, 2, 'Base', { date: '2026-08-17', description: 'Read when changing this fixture decision.' });
     writeDecision(root, 3, 'New', { date: '2026-08-19', created: '2026-08-19', decisionBody: 'Builds on ADR-1.' });
-    expect(graphCommand(root, { text: true })).toBe(`Decisions
+    expect(renderMap(root, 'text')).toBe(`Decisions
 ├── 2026-08-17 (2)
 │   ├── 1 Old  [superseded by 3]
 │   └── 2 Base
@@ -537,7 +535,7 @@ a
 
 c
 `);
-    expect(graphCommand(root, { text: true })).toBe(`Decisions
+    expect(renderMap(root, 'text')).toBe(`Decisions
 └── 2026-08-17 (1)
     └── 1 Retired  [archived]`);
   });
@@ -547,11 +545,11 @@ c
     writeDecision(root, 1, 'Sandbox', { date: '2026-08-17' });
     writeDecision(root, 2, 'Frontend', { date: '2026-08-17' });
     writeDecision(root, 3, 'Retired', { date: '2026-08-17', status: 'superseded', supersededBy: 1 });
-    const output = graphCommand(root, {});
+    const output = renderMap(root, 'mermaid');
     expect(output).toContain('classDef active stroke:#0e7490,color:#0e7490');
     expect(output).toContain('class n1,n2 active');
     expect(output).toContain('class n3 retired');
-    const html = graphCommand(root, { html: true });
+    const html = renderMap(root, 'html');
     expect(html).toContain('stroke="#0e7490"');
     expect(html).toContain('class="node superseded"');
     expect(html).not.toContain('class="tag"');
@@ -562,7 +560,7 @@ c
     // "Decision map — decision map" in a browser tab.
     const root = makeRepo();
     writeDecision(root, 1, 'Sandbox', { date: '2026-08-17' });
-    expect(graphCommand(root, { html: true })).toContain('<title>Decision map</title>');
+    expect(renderMap(root, 'html')).toContain('<title>Decision map</title>');
     // A title that names something else still says what the page is.
     const graph = buildDecisionGraph(listRecords(root), {});
     expect(renderDecisionMapHtml(graph, 'Payments core')).toContain('<title>Payments core — decision map</title>');
@@ -579,8 +577,8 @@ c
   it('reports a record with no created date instead of substituting its status date', () => {
     const root = makeRepo();
     writeDecision(root, 1, 'No created', { date: '2026-08-19', omitCreated: true });
-    expect(() => graphCommand(root, {})).toThrow(/has no "created" date/);
-    expect(() => graphCommand(root, { html: true })).toThrow(/has no "created" date/);
+    expect(() => renderMap(root, 'mermaid')).toThrow(/has no "created" date/);
+    expect(() => renderMap(root, 'html')).toThrow(/has no "created" date/);
   });
 });
 
@@ -603,7 +601,7 @@ describe('graph output file', () => {
     const root = fixtureRepo();
     mkdirSync(join(root, 'reports'), { recursive: true });
     const target = join(root, 'reports', 'map.html');
-    expect(graphCommand(root, { html: true, out: 'reports/map.html' })).toBe('wrote decision map (html) to ' + target);
+    expect(atlasCommand(root, { map: true, format: 'html', out: 'reports/map.html' })).toBe('wrote decision map (html) to ' + target);
     const html = readFileSync(target, 'utf8');
     // Relative to the map, not to the repository root: the cards have to open
     // from wherever the file was written.
@@ -616,7 +614,7 @@ describe('graph output file', () => {
     const dir = mkdtempSync(join(tmpdir(), 'adrkit-out-'));
     tempDirs.push(dir);
     const target = join(dir, 'map.html');
-    graphCommand(root, { html: true, out: target });
+    atlasCommand(root, { map: true, format: 'html', out: target });
     const html = readFileSync(target, 'utf8');
     // The URL is the record's real path, which is what a browser resolves.
     const record = join(realpathSync(root), 'adr', 'archived', '1-old.md');
@@ -627,22 +625,22 @@ describe('graph output file', () => {
   it('writes other formats to the same path and rejects a missing directory', () => {
     const root = fixtureRepo();
     const target = join(root, 'map.mmd');
-    expect(graphCommand(root, { out: target })).toBe('wrote decision map (mermaid) to ' + target);
+    expect(atlasCommand(root, { map: true, format: 'mermaid', out: target })).toBe('wrote decision map (mermaid) to ' + target);
     expect(readFileSync(target, 'utf8').startsWith('flowchart LR')).toBe(true);
-    expect(() => graphCommand(root, { html: true, out: 'missing/map.html' })).toThrow(/does not exist/);
+    expect(() => atlasCommand(root, { map: true, format: 'html', out: 'missing/map.html' })).toThrow(/does not exist/);
   });
 
   it('resolves Mermaid click links against the output location too', () => {
     const root = fixtureRepo();
     mkdirSync(join(root, 'reports'), { recursive: true });
     const inside = join(root, 'reports', 'map.mmd');
-    graphCommand(root, { out: inside });
+    atlasCommand(root, { map: true, format: 'mermaid', out: inside });
     expect(readFileSync(inside, 'utf8')).toContain('click n1 "../adr/archived/1-old.md"');
 
     const dir = mkdtempSync(join(tmpdir(), 'adrkit-mmd-out-'));
     tempDirs.push(dir);
     const outside = join(dir, 'map.mmd');
-    graphCommand(root, { out: outside });
+    atlasCommand(root, { map: true, format: 'mermaid', out: outside });
     const record = join(realpathSync(root), 'adr', 'archived', '1-old.md');
     expect(readFileSync(outside, 'utf8')).toContain('click n1 "' + pathToFileURL(record).href + '"');
   });
@@ -662,7 +660,7 @@ describe('graph output file', () => {
     const dir = mkdtempSync(join(tmpdir(), 'adrkit-mmd-out-'));
     tempDirs.push(dir);
     const outside = join(dir, 'map.mmd');
-    graphCommand(root, { out: outside });
+    atlasCommand(root, { map: true, format: 'mermaid', out: outside });
     const record = join(realpathSync(root), 'adr', 'implemented', '1-old.md');
     const href = pathToFileURL(record).href;
     // The fixture only proves something while the space really is escaped.
@@ -677,7 +675,7 @@ describe('graph HTML map', () => {
     writeDecision(root, 1, 'Grilled', { date: '2026-08-17', description: 'Read when changing this fixture decision.', deliberation: '- Q: Which store? [settled]\n  - A: SQLite [settled]' });
     writeDecision(root, 2, 'Plain', { date: '2026-08-17', description: 'Read when changing this fixture decision.', decisionBody: 'Builds on ADR-1.' });
     writeDecision(root, 3, 'Retired', { date: '2026-08-18', status: 'superseded', supersededBy: 2, description: 'Read when changing this fixture decision.' });
-    const html = graphCommand(root, { html: true });
+    const html = renderMap(root, 'html');
     expect(html.startsWith('<!doctype html>')).toBe(true);
     expect(html).toContain('<svg');
     // This SVG contains focusable record links, so it is a group rather than
@@ -756,7 +754,7 @@ describe('graph HTML map', () => {
     // tree: every legend key and every extra count would name something the map
     // does not draw.
     writeDecision(root, 1, 'Alone', { date: '2026-08-17' });
-    const html = graphCommand(root, { html: true });
+    const html = renderMap(root, 'html');
     expect(html).not.toContain('class="canvas-legend"');
     expect(html).not.toContain('superseded by');
     expect(html).not.toContain('references</span>');
@@ -772,7 +770,7 @@ describe('graph HTML map', () => {
     const root = makeRepo();
     writeDecision(root, 1, 'First', { date: '2026-08-19', created: '2026-08-17' });
     writeDecision(root, 2, 'Later', { date: '2026-08-19' });
-    const html = graphCommand(root, { html: true });
+    const html = renderMap(root, 'html');
     expect(html).toContain('2026-08-17 (1)');
     expect(html).toContain('2026-08-19 (1)');
     expect(html).toContain('<strong>2</strong>decisions');
@@ -780,9 +778,9 @@ describe('graph HTML map', () => {
 
   it('escapes record text and shows an empty state', () => {
     const root = makeRepo();
-    expect(graphCommand(root, { html: true })).toContain('No decisions yet.');
+    expect(renderMap(root, 'html')).toContain('No decisions yet.');
     writeDecision(root, 1, 'Bold & <markup>', { date: '2026-08-17' });
-    const html = graphCommand(root, { html: true });
+    const html = renderMap(root, 'html');
     expect(html).toContain('Bold &amp; &lt;markup&gt;');
     expect(html).not.toContain('<markup>');
   });
@@ -790,7 +788,7 @@ describe('graph HTML map', () => {
   it('wraps a title that has no spaces instead of overflowing the card', () => {
     const root = makeRepo();
     writeDecision(root, 1, '一个非常长的中文标题用来测试决策图的自动换行是否能够正确处理', { date: '2026-08-17' });
-    const html = graphCommand(root, { html: true });
+    const html = renderMap(root, 'html');
     const titles = html.match(/<text class="title"[^>]*>[^<]*<\/text>/g) ?? [];
     expect(titles.length).toBeGreaterThan(1);
     for (const line of titles) {
@@ -802,7 +800,7 @@ describe('graph HTML map', () => {
   it('keeps deliberation markers without a category footer', () => {
     const root = makeRepo();
     writeDecision(root, 1, 'Grilled', { date: '2026-08-17', deliberation: '- Q: Store? [settled]\n  - A: SQLite [settled]' });
-    const html = graphCommand(root, { html: true });
+    const html = renderMap(root, 'html');
     expect(html).toMatch(/\.node\.has-deliberation rect \{\s*fill: #edf6ef/);
     expect(html).toContain('data-has-deliberation="true"');
     expect(html).not.toContain('class="tag"');
@@ -855,7 +853,7 @@ describe('graph HTML map', () => {
     writeDecision(root, 1, 'First', { date: '2026-08-17' });
     writeDecision(root, 2, 'Bridge', { date: '2026-08-19', decisionBody: 'Builds on ADR-1.' });
     writeDecision(root, 3, 'Latest', { date: '2026-08-21', decisionBody: 'Also builds on ADR-1.' });
-    const html = graphCommand(root, { html: true });
+    const html = renderMap(root, 'html');
     // Backward references leave the left side and enter the right side, so
     // they no longer swing beyond the outer columns.
     expect(html.match(/<path class="edge[^"]*" d="[^"]+"/g) ?? []).toHaveLength(2);
@@ -879,7 +877,7 @@ describe('graph HTML map', () => {
     writeDecision(root, 1, 'First', { date: '2026-08-17', decisionBody: 'See ADR-3.' });
     writeDecision(root, 2, 'Same date', { date: '2026-08-17', decisionBody: 'See ADR-1.' });
     writeDecision(root, 3, 'Later', { date: '2026-08-18', decisionBody: 'See ADR-1 and ADR-2.' });
-    const html = graphCommand(root, { html: true });
+    const html = renderMap(root, 'html');
     const paths = [...html.matchAll(/<path class="edge [^"]+" d="([^"]+)" data-from="(\d+)" data-to="(\d+)"/g)];
     expect(paths).toHaveLength(4);
     const ports = new Map<string, number[]>();
@@ -940,7 +938,7 @@ describe('graph HTML map', () => {
               : '',
           });
         });
-        return graphCommand(root, { html: true });
+        return renderMap(root, 'html');
       };
       const html = build(true);
       const box = mapBox(html);
@@ -974,11 +972,11 @@ describe('graph HTML map', () => {
     const root = makeRepo();
     writeDecision(root, 1, 'Prose', { date: '2026-08-17', deliberation: 'Prose only, no bullet tree.' });
     writeDecision(root, 2, 'Tree', { date: '2026-08-17', deliberation: '- Q: Which store? [settled]\n  - A: SQLite [settled]' });
-    const html = graphCommand(root, { html: true });
+    const html = renderMap(root, 'html');
     expect(html).toContain('data-adr="1" data-has-deliberation="false"');
     expect(html).toContain('data-adr="2" data-has-deliberation="true"');
-    expect(() => treeCommand('1', root, { html: true })).toThrow(/no "- " outline/);
-    expect(treeCommand('2', root, { html: true })).toContain('<!doctype html>');
+    expect(() => renderTree('1', root, 'html')).toThrow(/no "- " outline/);
+    expect(renderTree('2', root, 'html')).toContain('<!doctype html>');
   });
 
   it('exposes the map page and the record diagram through main', () => {

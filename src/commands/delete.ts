@@ -2,7 +2,7 @@ import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import type { AdrRecord } from '../core/adr.js';
 import { ADR_DIR, requireRoot } from '../core/config.js';
-import { scanCitationsTo, uncheckedCitationsRefusal, findCitations } from '../core/markers.js';
+import { requireUncited, findCitations } from '../core/markers.js';
 import {
   journalRemovedDecisionNumber,
   listRecords,
@@ -29,17 +29,7 @@ export function deleteCommand(query: string, cwd: string): string {
   const root = requireRoot(cwd);
   const record = resolveRecord(root, query);
   if (record.number !== undefined) {
-    const { sites: citing, unreadable } = scanCitationsTo(root, record.number);
-    if (citing.length > 0) {
-      throw new Error(
-        `"${query}" is cited in code; update these citations before deleting:\n` +
-          citing.map((site) => `  ${site.path}:${site.line}`).join('\n'),
-      );
-    }
-    // Validation fails on a file it cannot scan; passing over it here would
-    // let a citation hide behind a read error.
-    const unchecked = uncheckedCitationsRefusal(query, record.number, unreadable);
-    if (unchecked !== undefined) throw new Error(unchecked);
+    requireUncited(root, query, record.number, 'update these citations before deleting');
     const stranded = recordsReferencing(root, listRecords(root), record.number);
     if (stranded.length > 0) {
       throw new Error(

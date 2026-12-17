@@ -1,15 +1,46 @@
 import { existsSync, rmSync } from 'node:fs';
 import { join } from 'node:path';
-import type { AdrRecord } from './adr.js';
-import { readRegularText } from './files.js';
+import { todayStamp, type AdrRecord } from './adr.js';
+import { requireUncited } from './markers.js';
+import { formatIssues, validateRecord } from './validate.js';
 import {
   folderPath,
   readRecord,
+  readStagedRecord,
   removeRecord,
   withDecisionLock,
   writeNumberedRecordLocked,
 } from './repository.js';
 import { isStagedLifecycleMove, stampLifecycleMove } from './templates.js';
+
+/** Both moves rewrite canonical fields and retire the record as a citation target. */
+export function retireDecision(
+  root: string, query: string, record: AdrRecord, move: { reason: string } | { successor: number },
+): void {
+  const successor = 'successor' in move ? move.successor : undefined;
+  const action = successor === undefined ? 'archiving' : 'superseding';
+  const extras = record.frontMatterExtras;
+  if (extras?.length) {
+    const hint = successor === undefined ? '' : `; fix them with "adrkit validate ${record.number ?? query}" before superseding`;
+    throw new Error(`"${query}" has unknown front matter field(s): ${extras.join(', ')}${hint}`);
+  }
+  const issues = validateRecord(root, record);
+  if (issues.length) throw new Error(`"${query}" is not valid; fix it before ${action}:\n${formatIssues(issues)}`);
+  if (record.number !== undefined) {
+    requireUncited(root, query, record.number, successor === undefined
+      ? 'update these citations before archiving'
+      : `repoint these citations to ADR ${successor} or remove them before superseding`);
+  }
+
+  // Both dates describe one event, even if the command crosses midnight.
+  const stamp = todayStamp();
+  retireRecord(root, record, {
+    date: stamp,
+    archived: stamp,
+    'archive-reason': 'reason' in move ? move.reason : `superseded by ADR ${move.successor}`,
+    ...(successor === undefined ? {} : { status: 'superseded', 'superseded-by': successor }),
+  });
+}
 
 // @adr 30 — this module is the retirement boundary that record defines; it
 // moves records through Git history without a seal.
@@ -39,12 +70,7 @@ export function retireRecord(
   withDecisionLock(root, number, () => {
     const stagedPath = join(folderPath(root, 'archived'), record.fileName);
     if (existsSync(stagedPath)) {
-      let staged: string | undefined;
-      try {
-        staged = readRegularText(stagedPath, 'record');
-      } catch {
-        staged = undefined;
-      }
+      const staged = readStagedRecord(stagedPath);
       if (staged !== undefined && isStagedLifecycleMove(source, staged, patch)) {
         removeRecord(record);
         return;
@@ -67,12 +93,7 @@ export function retireRecord(
       // Exclusive archive creation prevents another CLI move replacing this
       // destination. The content check additionally preserves manual edits;
       // byte equality alone would not establish ownership between two moves.
-      let rolledBack = true;
-      try {
-        if (readRegularText(stagedPath, 'record') !== content) rolledBack = false;
-      } catch {
-        rolledBack = false;
-      }
+      const rolledBack = readStagedRecord(stagedPath) === content;
       if (rolledBack) rmSync(stagedPath, { force: true });
       const detail = error instanceof Error ? error.message : String(error);
       const kept = rolledBack

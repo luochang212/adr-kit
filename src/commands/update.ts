@@ -2,17 +2,13 @@ import {
   readConfig,
   requireRoot,
   writeInstalledWithConfig,
-  writeToolsConfig,
-  writeWorkflowsConfig,
+  writeSelections,
 } from '../core/config.js';
 import {
   integrationSummary,
   parseTools,
   parseWorkflows,
-  removeToolIntegrations,
-  removeRetiredWorkflowIntegrations,
-  removeWorkflowIntegrations,
-  staleIntegrationKeys,
+  pruneIntegrations,
   standingOrdersNote,
   writeToolIntegrations,
 } from '../core/tool-integrations.js';
@@ -30,12 +26,8 @@ export function updateCommand(cwd: string, toolsValue?: string, workflowsValue?:
   const workflowsArg =
     workflowsValue ?? (config.workflows === undefined ? undefined : config.workflows.join(','));
   const workflows = parseWorkflows(workflowsArg);
-  const removed = removeToolIntegrations(root, staleIntegrationKeys(tools));
-  // Retired workflows are junk in every target, selected or not.
-  const retired = removeRetiredWorkflowIntegrations(root);
-  removeWorkflowIntegrations(root, tools, workflows);
-  writeToolsConfig(root, tools);
-  if (workflowsArg !== undefined) writeWorkflowsConfig(root, workflows);
+  const { removed, retired } = pruneIntegrations(root, tools, workflows);
+  writeSelections(root, tools, workflowsArg === undefined ? undefined : workflows);
   const integrations = writeToolIntegrations(root, tools, workflows);
   writeInstalledWithConfig(root, VERSION);
   const lines = [`updated AI tool integrations at ${root}`];

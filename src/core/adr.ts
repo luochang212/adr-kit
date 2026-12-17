@@ -24,7 +24,7 @@ export const DECIDED_BY_VALUES = ['human', 'agent'] as const;
 export type DecidedBy = (typeof DECIDED_BY_VALUES)[number];
 
 /** Narrow an unknown front matter value to a declaration. */
-export function isDecidedBy(value: unknown): value is DecidedBy {
+export function isActor(value: unknown): value is DecidedBy {
   return typeof value === 'string' && (DECIDED_BY_VALUES as readonly string[]).includes(value);
 }
 /**
@@ -34,10 +34,6 @@ export function isDecidedBy(value: unknown): value is DecidedBy {
  * Declared on entry to implemented/, never inferred; proposals do not carry it.
  */
 export type RaisedBy = DecidedBy;
-/** Narrow an unknown front matter value to a raised-by declaration. */
-export function isRaisedBy(value: unknown): value is RaisedBy {
-  return isDecidedBy(value);
-}
 /**
  * The four lifecycle directories. Numbered decisions occupy implemented/
  * or archived/; unnumbered proposals occupy proposed/ or rejected/.
@@ -62,8 +58,14 @@ export function decisionNumberFromFileName(fileName: string): number | undefined
   return match === null ? undefined : Number(match[1]);
 }
 
-/** Sections that only make sense during the proposal era and must not appear in an implemented decision. */
-export const PROPOSAL_ERA_HEADINGS = ['Proposal', 'Acceptance criteria', 'Risks', 'Plan', 'Migration plan'];
+/** Rejection keeps the rationale. Promotion also folds the remaining required sections into Consequences. */
+export const REJECTION_SECTIONS = ['Problem', 'Proposal', 'Alternatives considered'];
+export const CONSEQUENCE_HEADINGS: ReadonlyMap<string, string> = new Map([
+  ['Acceptance criteria', 'Verification'],
+  ['Risks', 'Trade-offs'],
+]);
+export const PROPOSAL_SECTIONS = [...REJECTION_SECTIONS, ...CONSEQUENCE_HEADINGS.keys()];
+export const PROPOSAL_ERA_HEADINGS = ['Proposal', ...CONSEQUENCE_HEADINGS.keys(), 'Plan', 'Migration plan'];
 
 /** A `YYYY-MM-DD` date value. Shared by the parser (format) and validate (calendar validity). */
 export const DATE_PATTERN = /^(\d{4})-(\d{2})-(\d{2})$/;
@@ -73,9 +75,16 @@ export const DATE_PATTERN = /^(\d{4})-(\d{2})-(\d{2})$/;
  * split the heading and leave a file the parser cannot read. Reject it at the
  * input boundary; the template parse check in the creator is the backstop.
  */
-export function assertSingleLineTitle(title: string): string {
+export function creationTitle(input: string): string {
+  const title = input.trim();
   if (/[\r\n]/.test(title)) {
     throw new Error('title must be a single line; remove the line break');
+  }
+  if (title.length === 0) {
+    throw new Error('title must not be empty');
+  }
+  if (/^\d+\s+/.test(title)) {
+    throw new Error('title must not start with a number; ADR Kit assigns decision numbers');
   }
   return title;
 }
@@ -107,28 +116,13 @@ export interface AdrRecord {
   status: AdrStatus;
   /** Date of the latest lifecycle move, `YYYY-MM-DD` in local time. */
   date: string;
-  /**
-   * For durable records: who put the decision on the table. The `decided-by`
-   * axis turned around: a person may raise what the agent settles, and vice
-   * versa. Declared by the writer on implementation, never inferred or
-   * verified. An unshipped proposal never carries it.
-   */
+  /** Both actors are declared on durable records. See RaisedBy and DecidedBy. */
   raisedBy?: RaisedBy;
-  /**
-   * For durable records: who made the decision. "Who made it" means whoever
-   * originated the choice, not whoever ran the command. `human` covers a
-   * person's own choice, a proposal they changed into what shipped, and a
-   * choice they made earlier that is only now being recorded; `agent` means the
-   * direction came from the agent's own judgment, even when a person let it
-   * through. Declared by the writer at record or implement time, never inferred or
-   * verified. An unshipped proposal never carries it.
-   */
   decidedBy?: DecidedBy;
   /** Date the record was created; stamped once and never re-stamped, so the
    * time axis survives later lifecycle moves. */
   created?: string;
   rejectionReason?: string;
-  /** For superseded decisions: the number of the decision that replaced this one. */
   /** Immediate historical successor; validation follows the chain to an implemented record. */
   supersededBy?: number;
   /** Date a shipped record was retired. */
@@ -427,120 +421,66 @@ export function parseAdrText(text: string, filePath: string): AdrRecord {
     (key) => !(FRONT_MATTER_ORDER as readonly string[]).includes(key),
   );
 
-  const statusText = fields['status'];
-  if (statusText === undefined) {
-    throw new AdrFormatError('front matter must include "status"', filePath);
+  const status = fields.status;
+  if (status === undefined) throw new AdrFormatError('front matter must include "status"', filePath);
+  if (status !== 'proposed' && status !== 'implemented' && status !== 'rejected' && status !== 'superseded') {
+    throw new AdrFormatError('status must be "proposed", "implemented", "rejected", or "superseded"', filePath);
   }
-  if (
-    statusText !== 'proposed' &&
-    statusText !== 'implemented' &&
-    statusText !== 'rejected' &&
-    statusText !== 'superseded'
-  ) {
-    throw new AdrFormatError(
-      'status must be "proposed", "implemented", "rejected", or "superseded"',
-      filePath,
-    );
-  }
-  const status: AdrStatus = statusText;
 
-  const dateText = fields['date'];
-  if (dateText === undefined) {
-    throw new AdrFormatError('front matter must include "date"', filePath);
-  }
-  if (typeof dateText !== 'string' || !DATE_PATTERN.test(dateText)) {
-    throw new AdrFormatError('date must be a "YYYY-MM-DD" string', filePath);
-  }
-  const date = dateText;
-
-  let raisedBy: RaisedBy | undefined;
-  const raisedByField = fields['raised-by'];
-  if (raisedByField !== undefined) {
-    if (!isRaisedBy(raisedByField)) {
-      throw new AdrFormatError('raised-by must be "human" or "agent"', filePath);
+  function dateField(key: 'date' | 'created' | 'archived') {
+    const value = fields[key];
+    if (value === undefined) return undefined;
+    if (typeof value !== 'string' || !DATE_PATTERN.test(value)) {
+      throw new AdrFormatError(`${key} must be a "YYYY-MM-DD" string`, filePath);
     }
-    raisedBy = raisedByField;
+    return value;
   }
 
-  let decidedBy: DecidedBy | undefined;
-  const decidedByField = fields['decided-by'];
-  if (decidedByField !== undefined) {
-    if (!isDecidedBy(decidedByField)) {
-      throw new AdrFormatError(
-        'decided-by must be "human" or "agent"',
-        filePath,
-      );
+  function actor(key: 'raised-by' | 'decided-by') {
+    const value = fields[key];
+    if (value !== undefined && !isActor(value)) {
+      throw new AdrFormatError(`${key} must be "human" or "agent"`, filePath);
     }
-    decidedBy = decidedByField;
+    return value;
   }
 
-  let created: string | undefined;
-  const createdField = fields['created'];
-  if (createdField !== undefined) {
-    if (typeof createdField !== 'string' || !DATE_PATTERN.test(createdField)) {
-      throw new AdrFormatError('created must be a "YYYY-MM-DD" string', filePath);
-    }
-    created = createdField;
-  }
-
+  const date = dateField('date');
+  if (date === undefined) throw new AdrFormatError('front matter must include "date"', filePath);
+  const raisedBy = actor('raised-by');
+  const decidedBy = actor('decided-by');
+  const created = dateField('created');
   const description = fields['description'];
   if (description !== undefined && typeof description !== 'string') {
     throw new AdrFormatError('description must be a string', filePath);
   }
 
-  let paths: string[] | undefined;
-  const pathsField = fields['paths'];
-  if (pathsField !== undefined) {
-    if (!Array.isArray(pathsField) || !pathsField.every((entry) => typeof entry === 'string')) {
-      throw new AdrFormatError('paths must be a list of strings', filePath);
-    }
-    paths = pathsField as string[];
+  const paths = fields.paths;
+  if (paths !== undefined && (!Array.isArray(paths) || !paths.every(entry => typeof entry === 'string'))) {
+    throw new AdrFormatError('paths must be a list of strings', filePath);
   }
 
-  let rejectionReason: string | undefined;
-  const reason = fields['reason'];
+  const rejectionReason = fields.reason;
   if (status === 'rejected') {
-    if (typeof reason !== 'string' || reason.trim().length === 0) {
+    if (typeof rejectionReason !== 'string' || !rejectionReason.trim()) {
       throw new AdrFormatError('rejected status requires a non-empty "reason"', filePath);
     }
-    rejectionReason = reason;
-  } else if (reason !== undefined) {
+  } else if (rejectionReason !== undefined) {
     throw new AdrFormatError('"reason" is only allowed when status is "rejected"', filePath);
   }
 
-  let supersededBy: number | undefined;
-  const supersededByField = fields['superseded-by'];
+  const supersededBy = fields['superseded-by'];
   if (status === 'superseded') {
-    if (
-      typeof supersededByField !== 'number' ||
-      !Number.isInteger(supersededByField) ||
-      supersededByField < 1
-    ) {
-      throw new AdrFormatError(
-        'superseded status requires a positive integer "superseded-by"',
-        filePath,
-      );
+    if (typeof supersededBy !== 'number' || !Number.isInteger(supersededBy) || supersededBy < 1) {
+      throw new AdrFormatError('superseded status requires a positive integer "superseded-by"', filePath);
     }
-    supersededBy = supersededByField;
-  } else if (supersededByField !== undefined) {
+  } else if (supersededBy !== undefined) {
     throw new AdrFormatError('"superseded-by" is only allowed when status is "superseded"', filePath);
   }
 
-  let archived: string | undefined;
-  const archivedField = fields['archived'];
-  if (archivedField !== undefined) {
-    if (typeof archivedField !== 'string' || !DATE_PATTERN.test(archivedField)) {
-      throw new AdrFormatError('archived must be a "YYYY-MM-DD" string', filePath);
-    }
-    archived = archivedField;
-  }
-  let archiveReason: string | undefined;
-  const archiveReasonField = fields['archive-reason'];
-  if (archiveReasonField !== undefined) {
-    if (typeof archiveReasonField !== 'string' || archiveReasonField.trim().length === 0) {
-      throw new AdrFormatError('archive-reason must be a non-empty string', filePath);
-    }
-    archiveReason = archiveReasonField.trim();
+  const archived = dateField('archived');
+  const archiveReason = fields['archive-reason'];
+  if (archiveReason !== undefined && (typeof archiveReason !== 'string' || !archiveReason.trim())) {
+    throw new AdrFormatError('archive-reason must be a non-empty string', filePath);
   }
 
   const body = lines.slice(closing + 1);
@@ -608,7 +548,7 @@ export function parseAdrText(text: string, filePath: string): AdrRecord {
   if (rejectionReason !== undefined) parsed.rejectionReason = rejectionReason;
   if (supersededBy !== undefined) parsed.supersededBy = supersededBy;
   if (archived !== undefined) parsed.archived = archived;
-  if (archiveReason !== undefined) parsed.archiveReason = archiveReason;
+  if (archiveReason !== undefined) parsed.archiveReason = archiveReason.trim();
   if (extras.length > 0) parsed.frontMatterExtras = extras;
   if (numberMatch !== null) {
     parsed.number = Number(numberMatch[1]);

@@ -85,17 +85,23 @@ export function findCitations(text: string): Citation[] {
   return citations;
 }
 
-/**
- * The issues behind every citation in the repository: a target that does not
- * exist, is no longer current, or does not govern the citing file. The message
- * names the line so the caller can jump straight to it.
- */
-export function citationIssues(root: string, records: readonly AdrRecord[]): ValidationIssue[] {
-  const byNumber = new Map<number, AdrRecord>();
-  for (const record of records) {
-    if (record.number !== undefined) byNumber.set(record.number, record);
+/** Both the index and worktree check citations against repository-relative POSIX paths.
+ * Diagnostics keep the caller's original path spelling. */
+export function fileCitationIssues(
+  path: string, text: string, byNumber: ReadonlyMap<number, AdrRecord>,
+): ValidationIssue[] {
+  const issues: ValidationIssue[] = [];
+  const posixPath = path.split(sep).join('/');
+  for (const { line, numbers } of findCitations(text)) {
+    for (const number of numbers) {
+      const problem = citationProblem(byNumber.get(number), number, posixPath);
+      if (problem !== undefined) issues.push({ path, message: `line ${line}: ${problem}` });
+    }
   }
+  return issues;
+}
 
+export function citationIssues(root: string, byNumber: ReadonlyMap<number, AdrRecord>): ValidationIssue[] {
   const issues: ValidationIssue[] = [];
   const files = scannedFiles(root, issues).sort((a, b) =>
     relative(root, a).localeCompare(relative(root, b)));
@@ -108,18 +114,7 @@ export function citationIssues(root: string, records: readonly AdrRecord[]): Val
       continue;
     }
     if (text === undefined) continue;
-    const citations = findCitations(text);
-    if (citations.length === 0) continue;
-    const path = relative(root, file);
-    const posixPath = path.split(sep).join('/');
-    for (const citation of citations) {
-      for (const number of citation.numbers) {
-        const problem = citationProblem(byNumber.get(number), number, posixPath);
-        if (problem !== undefined) {
-          issues.push({ path, message: `line ${citation.line}: ${problem}` });
-        }
-      }
-    }
+    issues.push(...fileCitationIssues(relative(root, file), text, byNumber));
   }
   return issues;
 }
@@ -292,4 +287,17 @@ export function readText(file: string): string | undefined {
   // A NUL byte marks binary content that cannot hold a citation.
   if (bytes.includes(0)) return undefined;
   return bytes.toString('utf8');
+}
+
+/** A move must neither strand a citation nor ignore a file that may contain one. */
+export function requireUncited(root: string, query: string, number: number, instruction: string): void {
+  const { sites, unreadable } = scanCitationsTo(root, number);
+  if (sites.length > 0) {
+    throw new Error(
+      `"${query}" is cited in code; ${instruction}:\n` +
+      sites.map(site => `  ${site.path}:${site.line}`).join('\n'),
+    );
+  }
+  const unchecked = uncheckedCitationsRefusal(query, number, unreadable);
+  if (unchecked !== undefined) throw new Error(unchecked);
 }

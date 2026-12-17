@@ -176,53 +176,33 @@ export function readConfigSafe(root: string): AdrKitConfig | undefined {
   }
 }
 
-/**
- * Rewrite a list-valued key of `adr/config.yaml` in place. Preserves other
- * keys (`context`, `rules`, unknown keys) and comments attached to the
- * surrounding YAML nodes. When the existing value is a sequence, reuse that
- * node to keep its flow/block style; the items are re-created, so a comment
- * attached to an individual item does not survive.
- */
-function writeListConfig(root: string, key: string, values: string[]): void {
+function editConfig(root: string, edit: (parsed: ParsedConfig) => void): void {
   const file = configPath(root);
-  const parsed = parseConfigDocument(readFileSync(file, 'utf8'));
-  const pair = parsed.map.items.find((item) => {
-    const itemKey = item.key as { value?: unknown } | null | undefined;
-    return itemKey?.value === key;
-  });
-  const existing = pair?.value;
-  if (existing !== undefined && isSeq(existing)) {
-    existing.items.length = 0;
-    for (const value of values) {
-      existing.items.push(parsed.document.createNode(value));
+  const original = readFileSync(file, 'utf8');
+  const parsed = parseConfigDocument(original);
+  edit(parsed);
+  const updated = parsed.document.toString();
+  if (updated !== original) writeFileSync(file, updated);
+}
+
+/** Reuse sequence nodes to keep flow/block style and surrounding comments. */
+export function writeSelections(root: string, tools: string[], workflows?: string[]): void {
+  editConfig(root, ({ map, document }) => {
+    for (const [key, values] of Object.entries({ tools, workflows })) {
+      if (values === undefined) continue;
+      const existing = map.get(key, true);
+      if (isSeq(existing)) {
+        existing.items = values.map(value => document.createNode(value));
+      } else {
+        map.set(key, values);
+      }
     }
-  } else {
-    parsed.map.set(key, values);
-  }
-  writeFileSync(file, parsed.document.toString());
+  });
 }
 
-/** Update the `tools:` key; see {@link writeListConfig} for the semantics. */
-export function writeToolsConfig(root: string, tools: string[]): void {
-  writeListConfig(root, 'tools', tools);
-}
-
-/** Update the `workflows:` key; see {@link writeListConfig} for the semantics. */
-export function writeWorkflowsConfig(root: string, workflows: string[]): void {
-  writeListConfig(root, 'workflows', workflows);
-}
-
-/**
- * Stamp the `installed-with:` scalar with the version that is writing the
- * integrations. The stamp is what lets later commands notice that the
- * installed skills predate (or postdate) the running CLI; see
- * {@link installedWithNotice}.
- */
+/** Only stamp the version after all integration files have been installed. */
 export function writeInstalledWithConfig(root: string, version: string): void {
-  const file = configPath(root);
-  const parsed = parseConfigDocument(readFileSync(file, 'utf8'));
-  parsed.map.set('installed-with', version);
-  writeFileSync(file, parsed.document.toString());
+  editConfig(root, ({ map }) => map.set('installed-with', version));
 }
 
 const SEMVER = /^(\d+)\.(\d+)\.(\d+)$/;

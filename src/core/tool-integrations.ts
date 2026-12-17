@@ -1,4 +1,4 @@
-import { existsSync, mkdirSync, readFileSync, readdirSync, rmdirSync, rmSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdirSync, readFileSync, rmdirSync, rmSync, writeFileSync } from 'node:fs';
 import { dirname, join, relative } from 'node:path';
 
 /**
@@ -24,10 +24,10 @@ export interface ToolIntegration {
  */
 export type IntegrationTarget = 'agents' | 'claude';
 
-/** Directories one target owns; `skills` is absent for prompts-only shapes. */
+/** Both supported targets install commands and skills. */
 interface TargetDirs {
   commands: string;
-  skills?: string;
+  skills: string;
 }
 
 const TARGET_DIRS: Record<IntegrationTarget, TargetDirs> = {
@@ -458,10 +458,9 @@ function writeIntegrationFile(path: string, content: string, tool: string, prese
     }
   }
   const previous = existsSync(path) ? readFileSync(path, 'utf8') : undefined;
+  if (previous === content) return { tool, path, outcome: 'unchanged' };
   writeFileSync(path, content);
-  const outcome: IntegrationOutcome =
-    previous === undefined ? 'created' : previous === content ? 'unchanged' : 'rewrote';
-  return { tool, path, outcome };
+  return { tool, path, outcome: previous === undefined ? 'created' : 'rewrote' };
 }
 
 /** Resource paths are maintained here, not supplied by the target repository. */
@@ -490,34 +489,24 @@ export function writeToolIntegrations(
   );
   for (const tool of tools) {
     const dirs = TARGET_DIRS[tool];
-    mkdirSync(join(root, dirs.commands), { recursive: true });
-    for (const workflow of selected) {
-      const fileName = `${workflow.name}.md`;
-      const path = join(root, dirs.commands, fileName);
-      written.push(
-        writeIntegrationFile(
-          path,
-          `---
-description: ${workflow.description}
----
-
-${commandBody(workflow)}
-`,
-          tool,
-          preserveExisting,
-        ),
-      );
+    const directories = new Set<string>();
+    function install(path: string, content: string) {
+      const dir = dirname(path);
+      if (!directories.has(dir)) {
+        mkdirSync(dir, { recursive: true });
+        directories.add(dir);
+      }
+      written.push(writeIntegrationFile(path, content, tool, preserveExisting));
     }
-    if (dirs.skills !== undefined) {
-      for (const workflow of selected) {
-        const skillPath = join(root, dirs.skills, workflow.name, 'SKILL.md');
-        mkdirSync(dirname(skillPath), { recursive: true });
-        written.push(writeIntegrationFile(skillPath, renderWorkflowSkill(workflow), tool, preserveExisting));
-        for (const resource of workflow.resources ?? []) {
-          const resourcePath = join(dirname(skillPath), resource);
-          mkdirSync(dirname(resourcePath), { recursive: true });
-          written.push(writeIntegrationFile(resourcePath, workflowResource(workflow, resource), tool, preserveExisting));
-        }
+    for (const workflow of selected) {
+      const path = join(root, dirs.commands, `${workflow.name}.md`);
+      install(path, `---\ndescription: ${workflow.description}\n---\n\n${commandBody(workflow)}\n`);
+    }
+    for (const workflow of selected) {
+      const dir = join(root, dirs.skills, workflow.name);
+      install(join(dir, 'SKILL.md'), renderWorkflowSkill(workflow));
+      for (const resource of workflow.resources ?? []) {
+        install(join(dir, resource), workflowResource(workflow, resource));
       }
     }
   }
@@ -526,123 +515,65 @@ ${commandBody(workflow)}
 
 function removeEmptyDir(dir: string): void {
   try {
-    // rmdirSync only removes empty directories; rmSync throws EISDIR on
-    // directories (even empty) in current Node, so it cannot be used here.
-    if (readdirSync(dir).length === 0) {
-      rmdirSync(dir);
-    }
+    rmdirSync(dir); // Never recursively delete a directory containing user files.
   } catch {
-    // Directory does not exist or is not empty; nothing to clean.
+    // Missing or non-empty directories need no cleanup.
   }
 }
 
-function removeSkillIntegration(skillDir: string, workflow: Workflow): void {
-  for (const resource of workflow.resources ?? []) {
-    const path = join(skillDir, resource);
-    if (existsSync(path)) rmSync(path);
-    removeEmptyDir(dirname(path));
-  }
-  const skillPath = join(skillDir, 'SKILL.md');
-  if (existsSync(skillPath)) rmSync(skillPath);
-  removeEmptyDir(skillDir);
+function workflowFiles(root: string, dirs: TargetDirs, name: string, resources: string[] = []) {
+  const skill = join(root, dirs.skills, name);
+  return [
+    join(root, dirs.commands, `${name}.md`),
+    ...resources.map(resource => join(skill, resource)),
+    join(skill, 'SKILL.md'),
+  ];
 }
 
 function targetHasIntegrations(root: string, dirs: TargetDirs): boolean {
-  for (const workflow of WORKFLOWS) {
-    if (existsSync(join(root, dirs.commands, `${workflow.name}.md`))) return true;
-    if (dirs.skills !== undefined) {
-      const skillDir = join(root, dirs.skills, workflow.name);
-      if (['SKILL.md', ...workflow.resources ?? []].some((path) =>
-        existsSync(join(skillDir, path)))) return true;
-    }
-  }
-  return false;
+  return WORKFLOWS.some(({ name, resources }) =>
+    workflowFiles(root, dirs, name, resources).some(path => existsSync(path)));
 }
 
-/** Targets whose integration files no longer belong to the selection. */
-export function staleIntegrationKeys(selected: string[]): string[] {
-  return Object.keys(TARGET_DIRS).filter((key) => !selected.includes(key));
-}
-
-/**
- * Remove our integration files for every stale key. Returns the keys that
- * actually had files so the caller only reports real removals.
- */
-export function removeToolIntegrations(root: string, keys: string[]): string[] {
-  const removed: string[] = [];
-  for (const key of keys) {
-    const dirs = TARGET_DIRS[key as IntegrationTarget];
-    if (dirs === undefined) continue;
-    const hadFiles = targetHasIntegrations(root, dirs);
-    for (const workflow of WORKFLOWS) {
-      const commandPath = join(root, dirs.commands, `${workflow.name}.md`);
-      if (existsSync(commandPath)) rmSync(commandPath);
-      if (dirs.skills !== undefined) {
-        const skillDir = join(root, dirs.skills, workflow.name);
-        removeSkillIntegration(skillDir, workflow);
-      }
-    }
-    removeEmptyDir(join(root, dirs.commands));
-    if (dirs.skills !== undefined) removeEmptyDir(join(root, dirs.skills));
-    // The vendor root itself goes too, but only when empty: removeEmptyDir
-    // never deletes a directory that still holds the user's own files.
-    removeEmptyDir(dirname(join(root, dirs.commands)));
-    if (dirs.skills !== undefined) removeEmptyDir(dirname(join(root, dirs.skills)));
-    if (hadFiles) removed.push(key);
+/** Remove only known files and retain user additions alongside them. */
+function removeFiles(files: string[]): boolean {
+  let removed = false;
+  for (const path of files) {
+    if (!existsSync(path)) continue;
+    rmSync(path);
+    removed = true;
   }
   return removed;
 }
 
-/**
- * Remove the files a retired workflow left inside every target. Only the
- * tool's own files go — the command file and the skill's SKILL.md — so any
- * other file of the user's in the same folder survives, and with it the
- * folder. Returns the retired names that had files, in the order they were
- * found.
- */
-export function removeRetiredWorkflowIntegrations(root: string): string[] {
+/** Retired workflows are removed everywhere. Report a stale target only
+ * when it still contained files for a current workflow. */
+export function pruneIntegrations(root: string, tools: IntegrationTarget[], workflows: string[]) {
   const removed: string[] = [];
-  for (const dirs of Object.values(TARGET_DIRS)) {
-    for (const name of RETIRED_WORKFLOWS) {
-      const commandPath = join(root, dirs.commands, `${name}.md`);
-      const skillPath = dirs.skills === undefined ? undefined : join(root, dirs.skills, name, 'SKILL.md');
-      const hadFiles = existsSync(commandPath) || (skillPath !== undefined && existsSync(skillPath));
-      if (!hadFiles) continue;
-      if (existsSync(commandPath)) rmSync(commandPath);
-      if (skillPath !== undefined && existsSync(skillPath)) {
-        rmSync(skillPath);
-        removeEmptyDir(dirname(skillPath));
-      }
-      if (!removed.includes(name)) removed.push(name);
-    }
-    removeEmptyDir(join(root, dirs.commands));
-    if (dirs.skills !== undefined) removeEmptyDir(join(root, dirs.skills));
-  }
-  return removed;
-}
-
-/**
- * Remove, inside every kept target, the integration files of workflows that
- * are no longer selected. Target directories survive: the selected workflows
- * still live in them.
- */
-export function removeWorkflowIntegrations(
-  root: string,
-  tools: IntegrationTarget[],
-  workflows: string[],
-): void {
-  for (const tool of tools) {
+  const retired = new Set<string>();
+  for (const tool of Object.keys(TARGET_DIRS) as IntegrationTarget[]) {
     const dirs = TARGET_DIRS[tool];
-    for (const workflow of WORKFLOWS) {
-      if (workflows.includes(workflow.name.replace(/^adrkit-/, ''))) continue;
-      const commandPath = join(root, dirs.commands, `${workflow.name}.md`);
-      if (existsSync(commandPath)) rmSync(commandPath);
-      if (dirs.skills !== undefined) {
-        const skillDir = join(root, dirs.skills, workflow.name);
-        removeSkillIntegration(skillDir, workflow);
+    const stale = !tools.includes(tool);
+    let hadFiles = false;
+    for (const { name, resources } of WORKFLOWS) {
+      if (!stale && workflows.includes(name.replace(/^adrkit-/, ''))) continue;
+      const files = workflowFiles(root, dirs, name, resources);
+      if (removeFiles(files)) hadFiles = true;
+      // Resource directories precede the skill directory in the file list.
+      for (const file of files.slice(1)) removeEmptyDir(dirname(file));
+    }
+    if (stale && hadFiles) removed.push(tool);
+    for (const name of RETIRED_WORKFLOWS) {
+      if (removeFiles(workflowFiles(root, dirs, name))) {
+        retired.add(name);
+        removeEmptyDir(join(root, dirs.skills, name));
       }
     }
+    removeEmptyDir(join(root, dirs.commands));
+    removeEmptyDir(join(root, dirs.skills));
+    if (stale) removeEmptyDir(dirname(join(root, dirs.commands)));
   }
+  return { removed, retired: [...retired] };
 }
 
 export function integrationSummary(root: string, written: ToolIntegration[]): string[] {
@@ -688,7 +619,6 @@ export function standingOrdersFile(root: string): string | undefined {
 function initSkillReference(root: string): string {
   for (const key of Object.keys(TARGET_DIRS) as IntegrationTarget[]) {
     const skills = TARGET_DIRS[key].skills;
-    if (skills === undefined) continue;
     const path = join(root, skills, 'adrkit-init', 'SKILL.md');
     if (existsSync(path)) return relative(root, path);
   }

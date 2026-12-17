@@ -1,8 +1,5 @@
-import { todayStamp } from '../core/adr.js';
 import { requireRoot } from '../core/config.js';
-import { formatIssues, validateRecord } from '../core/validate.js';
-import { scanCitationsTo, uncheckedCitationsRefusal } from '../core/markers.js';
-import { retireRecord } from '../core/retire.js';
+import { retireDecision } from '../core/retire.js';
 import { resolveRecord, resolveRecordForRetirement } from '../core/repository.js';
 
 export function supersedeCommand(query: string, byQuery: string, cwd: string): string {
@@ -39,47 +36,6 @@ export function supersedeCommand(query: string, byQuery: string, cwd: string): s
         'a decision is superseded by a later one',
     );
   }
-  // A lifecycle rewrite emits only the canonical fields, so a key outside the
-  // set would disappear silently. Refuse and point at the command that reports
-  // it instead of dropping written content.
-  const extras = record.frontMatterExtras ?? [];
-  if (extras.length > 0) {
-    throw new Error(
-      `"${query}" has unknown front matter field(s): ${extras.join(', ')}; ` +
-        `fix them with "adrkit validate ${record.number ?? query}" before superseding`,
-    );
-  }
-  const recordIssues = validateRecord(root, record);
-  if (recordIssues.length > 0) {
-    throw new Error(`"${query}" is not valid; fix it before superseding:\n${formatIssues(recordIssues)}`);
-  }
-  // Retirement strands every `@adr N` naming the old decision, and validation
-  // rejects a citation to a superseded record. Refuse before the move so the
-  // repository cannot fail the next validate because of a command that
-  // reported success.
-  if (record.number !== undefined) {
-    const { sites: citing, unreadable } = scanCitationsTo(root, record.number);
-    if (citing.length > 0) {
-      throw new Error(
-        `"${query}" is cited in code; repoint these citations to ADR ${replacement.number} ` +
-          `or remove them before superseding:\n` +
-          citing.map((site) => `  ${site.path}:${site.line}`).join('\n'),
-      );
-    }
-    // Validation fails on a file it cannot scan; passing over it here would
-    // let a citation hide behind a read error.
-    const unchecked = uncheckedCitationsRefusal(query, record.number, unreadable);
-    if (unchecked !== undefined) throw new Error(unchecked);
-  }
-  // Same one-stamp rule as archive: the two fields describe one moment.
-  const stamp = todayStamp();
-  const patch: Record<string, string | number> = {
-    status: 'superseded',
-    date: stamp,
-    'superseded-by': replacement.number,
-    archived: stamp,
-    'archive-reason': `superseded by ADR ${replacement.number}`,
-  };
-  retireRecord(root, record, patch);
+  retireDecision(root, query, record, { successor: replacement.number });
   return `superseded adr/implemented/${record.fileName} by adr/implemented/${replacement.fileName}; archived the old record`;
 }

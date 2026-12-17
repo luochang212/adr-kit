@@ -3,7 +3,7 @@ import { dirname, isAbsolute, join, relative, resolve, sep } from 'node:path';
 import { decisionNumberFromFileName, parseAdrText, type AdrFolder, type AdrRecord } from './adr.js';
 import { ADR_DIR, CONFIG_FILE, findAdrDirectory, findRoot, requireRoot } from './config.js';
 import { gitChangedPaths, gitListedFiles, gitStagedDeletions, runGit } from './git.js';
-import { citationProblem, citationsTo, findCitations, isCitationScanPath, readText } from './markers.js';
+import { citationsTo, fileCitationIssues, isCitationScanPath, readText } from './markers.js';
 import { relevantRecords } from './relevant.js';
 import { displayName, FOLDERS, listRecords } from './repository.js';
 import {
@@ -114,47 +114,44 @@ export function hookCheck(cwd: string): HookCheckResult {
   if (staged.length === 0) return { ok: true, output: '' };
 
   const issues: ValidationIssue[] = [];
-  let records: AdrRecord[] = [];
+  // Start with surviving worktree records, then overlay the index by path.
+  // A staged edit must win even if its worktree copy changed or disappeared.
+  const survivors = new Map<string, AdrRecord>();
+  const byNumber = new Map<number, AdrRecord>();
+  function remember(record: AdrRecord) {
+    survivors.set(record.path, record);
+    if (record.number !== undefined) byNumber.set(record.number, record);
+  }
   try {
-    records = listRecords(root);
+    for (const record of listRecords(root)) {
+      if (!deletions.has(relative(root, record.path).split(sep).join('/'))) remember(record);
+    }
   } catch (error) {
     issues.push({ path: ADR_DIR, message: `cannot read the record inventory: ${firstLine(error)}` });
   }
-  // The corpus this commit leaves behind: a record whose removal is staged is
-  // not a survivor, so the duplicate, stranding, and scope checks below judge
-  // the post-commit state rather than the worktree.
-  records = records.filter(
-    (record) => !deletions.has(relative(root, record.path).split(sep).join('/')),
-  );
-  // Citations are read from the index, so the decisions they name are counted
-  // from the same world (the one ADR 46 defines): a record the index carries
-  // is not missing, and a staged record counts at its staged bytes even when
-  // the worktree copy is gone or stale. Worktree records stay as the floor
-  // for numbers this commit does not touch.
-  const byNumber = new Map<number, AdrRecord>();
-  for (const record of records) {
-    if (record.number !== undefined) byNumber.set(record.number, record);
-  }
-  for (const path of gitListedFiles(root) ?? []) {
-    if (!isRecordPath(path) || deletions.has(path)) continue;
+
+  // Read each blob once, including staged paths when the full listing is
+  // unavailable. Only changed records report index errors, in staged order.
+  const stagedRecordPaths = staged.filter(isRecordPath);
+  const indexErrors = new Map<string, string>();
+  const listed = gitListedFiles(root) ?? [];
+  for (const path of new Set([...listed.filter(isRecordPath), ...stagedRecordPaths])) {
+    if (deletions.has(path)) continue;
     const text = stagedText(root, prefix, path);
-    if (text === undefined) continue;
+    if (text === undefined) {
+      indexErrors.set(path, 'cannot read the staged record from the index');
+      continue;
+    }
     try {
       const record = parseAdrText(text, join(root, path));
       record.folder = path.split('/')[1] as AdrFolder;
-      if (record.number !== undefined) byNumber.set(record.number, record);
-      // The index blob is what this commit leaves behind, so the survivor list
-      // the deletion checks read holds the staged copy, not a worktree twin an
-      // unstaged edit could have changed.
-      const worktree = records.findIndex((candidate) => candidate.path === record.path);
-      if (worktree === -1) records.push(record);
-      else records[worktree] = record;
-    } catch {
-      // The staged-record loop below reports unparseable records.
+      remember(record);
+    } catch (error) {
+      indexErrors.set(path, firstLine(error));
     }
   }
+  const records = [...survivors.values()];
 
-  const stagedRecordPaths = staged.filter((path) => isRecordPath(path));
   // Numbers that survive elsewhere in this commit: a rename stages the old
   // path's deletion and the new path's addition, and the number never leaves
   // the index. Only a deletion with no staged successor erases the number.
@@ -183,20 +180,12 @@ export function hookCheck(cwd: string): HookCheckResult {
       }
       continue;
     }
-    const text = stagedText(root, prefix, path);
-    if (text === undefined) {
-      issues.push({ path, message: 'cannot read the staged record from the index' });
+    const error = indexErrors.get(path);
+    if (error !== undefined) {
+      issues.push({ path, message: error });
       continue;
     }
-    let record: AdrRecord;
-    try {
-      record = parseAdrText(text, join(root, path));
-      // The parser cannot know the folder; the path is the only source.
-      record.folder = path.split('/')[1] as AdrFolder;
-    } catch (error) {
-      issues.push({ path, message: firstLine(error) });
-      continue;
-    }
+    const record = survivors.get(join(root, path))!;
     issues.push(...validateRecord(root, record));
     if (records.length > 0) issues.push(...validateRecordReferences(root, record, records));
   }
@@ -221,12 +210,7 @@ export function hookCheck(cwd: string): HookCheckResult {
     if (isRecordPath(path) || !isCitationScanPath(path)) continue;
     const text = stagedText(root, prefix, path);
     if (text === undefined || text.includes('\0')) continue;
-    for (const citation of findCitations(text)) {
-      for (const number of citation.numbers) {
-        const problem = citationProblem(byNumber.get(number), number, path);
-        if (problem !== undefined) issues.push({ path, message: `line ${citation.line}: ${problem}` });
-      }
-    }
+    issues.push(...fileCitationIssues(path, text, byNumber));
   }
 
   if (issues.length > 0) {

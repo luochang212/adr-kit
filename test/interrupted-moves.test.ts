@@ -15,7 +15,7 @@ import {
   folderPath,
   listProposals,
   readRecord,
-  resolveProposed,
+  lookupRecord,
   resolveRecordFromInventory,
   writeRecord,
 } from '../src/core/repository.js';
@@ -110,7 +110,7 @@ describe('convergence after an interrupted implement', () => {
   it('finishes the move instead of allocating a second number', () => {
     const root = makeRepo();
     fillProposal(root);
-    const proposal = resolveProposed(root, 'use-sqlite');
+    const proposal = lookupRecord(root, 'use-sqlite', 'proposal').record;
     // The state a dead run leaves: the decision landed, the proposal stayed.
     const staged = proposalToDecision(proposal, 1, 'human', 'agent', proposal.date);
     writeRecord(root, 'implemented', '1-use-sqlite.md', staged);
@@ -126,7 +126,7 @@ describe('convergence after an interrupted implement', () => {
   it('recognizes its own staging across a date change', () => {
     const root = makeRepo();
     fillProposal(root);
-    const proposal = resolveProposed(root, 'use-sqlite');
+    const proposal = lookupRecord(root, 'use-sqlite', 'proposal').record;
     const staged = proposalToDecision(proposal, 1, 'human', 'agent', '2026-08-19');
     writeRecord(root, 'implemented', '1-use-sqlite.md', staged);
 
@@ -139,7 +139,7 @@ describe('convergence after an interrupted implement', () => {
   it('refuses bytes this move did not stage and leaves both files in place', () => {
     const root = makeRepo();
     fillProposal(root);
-    const proposal = resolveProposed(root, 'use-sqlite');
+    const proposal = lookupRecord(root, 'use-sqlite', 'proposal').record;
     const staged = proposalToDecision(proposal, 1, 'human', 'agent', proposal.date);
     writeRecord(root, 'implemented', '1-use-sqlite.md', staged);
     const stagedPath = join(folderPath(root, 'implemented'), '1-use-sqlite.md');
@@ -157,7 +157,7 @@ describe('convergence after an interrupted reject', () => {
   it('finishes the move when the staged rejection is its own', () => {
     const root = makeRepo();
     fillProposal(root);
-    const proposal = resolveProposed(root, 'use-sqlite');
+    const proposal = lookupRecord(root, 'use-sqlite', 'proposal').record;
     const source = readRecord(proposal);
     const staged = stampLifecycleMove(source, {
       status: 'rejected',
@@ -177,7 +177,7 @@ describe('convergence after an interrupted reject', () => {
   it('refuses a staged rejection written with a different reason', () => {
     const root = makeRepo();
     fillProposal(root);
-    const proposal = resolveProposed(root, 'use-sqlite');
+    const proposal = lookupRecord(root, 'use-sqlite', 'proposal').record;
     const staged = stampLifecycleMove(readRecord(proposal), {
       status: 'rejected',
       date: '2026-08-19',

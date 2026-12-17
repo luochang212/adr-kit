@@ -3,7 +3,7 @@ import { join } from 'node:path';
 import { tmpdir } from 'node:os';
 import { afterEach, describe, expect, it } from 'vitest';
 import { initCommand } from '../src/commands/init.js';
-import { treeCommand } from '../src/commands/tree.js';
+import { renderTree } from '../src/commands/tree.js';
 import {
   parseDeliberation,
   renderDeliberationHtml,
@@ -610,7 +610,7 @@ describe('offline card tree', () => {
   });
 });
 
-describe('treeCommand', () => {
+describe('renderTree', () => {
   function writeRecord(root: string, deliberation: string): void {
     writeFileSync(
       join(folderPath(root, 'implemented'), '1-use-sqlite.md'),
@@ -647,10 +647,10 @@ describe('treeCommand', () => {
   it('renders text, mermaid, and html for a record with a tree', () => {
     const root = makeRepo();
     writeRecord(root, BODY);
-    expect(treeCommand('1', root, { text: true })).toContain('Q: Should a grilling session');
-    expect(treeCommand('1', root, { mermaid: true })).toContain('graph TD');
-    expect(treeCommand('1', root, { html: true })).toContain('<!doctype html>');
-    expect(treeCommand('1', root, { html: true })).toContain('<h1>1 Use SQLite</h1>');
+    expect(renderTree('1', root, 'text')).toContain('Q: Should a grilling session');
+    expect(renderTree('1', root, 'mermaid')).toContain('graph TD');
+    expect(renderTree('1', root, 'html')).toContain('<!doctype html>');
+    expect(renderTree('1', root, 'html')).toContain('<h1>1 Use SQLite</h1>');
   });
 
   it('does not export a fenced example as a real nested question', () => {
@@ -663,7 +663,7 @@ describe('treeCommand', () => {
       '    ```',
       '    - Q: Real follow-up [open]',
     ].join('\n'));
-    const output = treeCommand('1', root, { text: true });
+    const output = renderTree('1', root, 'text');
     expect(output).toContain('Real follow-up [open]');
     expect(output).not.toContain('Example only');
   });
@@ -675,7 +675,7 @@ describe('treeCommand', () => {
     // a missing section, so the message says which one it found. The remedy
     // travels with the message: a repository that installs adr-kit has no
     // `docs/` of its own to be sent to.
-    expect(() => treeCommand('1', root, { text: true }))
+    expect(() => renderTree('1', root, 'text'))
       .toThrow(/no "- " outline to render; write it as a nested "- " list, one node per line$/);
   });
 });

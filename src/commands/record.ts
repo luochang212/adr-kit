@@ -1,6 +1,6 @@
 import { existsSync } from 'node:fs';
 import { join } from 'node:path';
-import { assertSingleLineTitle, parseAdrText, type DecidedBy, type RaisedBy } from '../core/adr.js';
+import { creationTitle, parseAdrText, type DecidedBy, type RaisedBy } from '../core/adr.js';
 import { readConfig, requireRoot } from '../core/config.js';
 import { folderPath, nextDecisionNumber, writeRecord } from '../core/repository.js';
 import { PATHS_TIP, decisionTemplate } from '../core/templates.js';
@@ -16,13 +16,7 @@ export function recordCommand(
   decidedBy: DecidedBy,
   raisedBy: RaisedBy,
 ): string {
-  const trimmed = assertSingleLineTitle(title.trim());
-  if (trimmed.length === 0) {
-    throw new Error('title must not be empty');
-  }
-  if (/^\d+\s+/.test(trimmed)) {
-    throw new Error('title must not start with a number; ADR Kit assigns decision numbers');
-  }
+  const trimmed = creationTitle(title);
   const root = requireRoot(cwd);
   const number = nextDecisionNumber(root);
   const fileName = `${number}-${slugify(trimmed)}.md`;

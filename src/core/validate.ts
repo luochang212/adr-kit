@@ -1,6 +1,9 @@
 import { existsSync, readdirSync, statSync } from 'node:fs';
 import { join, relative } from 'node:path';
 import {
+  CONSEQUENCE_HEADINGS,
+  PROPOSAL_SECTIONS,
+  REJECTION_SECTIONS,
   DATE_PATTERN,
   hasMeaningfulBody,
   NUMBERED_FILE_NAME_PATTERN,
@@ -22,7 +25,6 @@ export interface ValidationIssue {
 }
 
 const DECISION_REQUIRED = ['Problem', 'Decision', 'Alternatives considered', 'Consequences'];
-const PROPOSED_REQUIRED = ['Problem', 'Proposal', 'Alternatives considered', 'Acceptance criteria', 'Risks'];
 
 /** Proposal file names carry the same slug alphabet the writer produces. */
 const PROPOSAL_FILE_NAME_PATTERN = new RegExp(`^(\\d{4})-(\\d{2})-(\\d{2})-[${SLUG_CHARACTERS}]+\\.md$`);
@@ -181,7 +183,6 @@ function sectionIssues(
   path: string,
   sections: AdrSection[],
   required: readonly string[],
-  meaningful: readonly string[],
 ): ValidationIssue[] {
   const issues: ValidationIssue[] = [];
   const headings = new Set(sections.map((section) => section.heading));
@@ -190,7 +191,8 @@ function sectionIssues(
       issues.push({ path, message: `missing required section "## ${heading}"` });
     }
   }
-  for (const heading of meaningful) {
+  for (const heading of required) {
+    if (heading === 'Alternatives considered') continue; // Has its own diagnostic below.
     const body = sections.find((section) => section.heading === heading)?.body;
     if (!hasMeaningfulBody(body, { proseOnly: true })) {
       issues.push({ path, message: `section "## ${heading}" must contain written content` });
@@ -260,7 +262,7 @@ export function validateRecord(root: string, record: AdrRecord): ValidationIssue
     ) {
       issues.push({ path, message: `status "${record.status}" is not valid in ${record.folder}/` });
     }
-    issues.push(...sectionIssues(path, record.sections, DECISION_REQUIRED, ['Problem', 'Decision', 'Consequences']));
+    issues.push(...sectionIssues(path, record.sections, DECISION_REQUIRED));
     for (const heading of PROPOSAL_ERA_HEADINGS) {
       if (record.sections.some((section) => section.heading === heading)) {
         issues.push({ path, message: `implemented record must not contain proposal-era section "## ${heading}"` });
@@ -285,27 +287,19 @@ export function validateRecord(root: string, record: AdrRecord): ValidationIssue
     if (record.status !== record.folder) {
       issues.push({ path, message: `status "${record.status}" must match ${record.folder}/` });
     }
-    const required = record.folder === 'rejected'
-      ? ['Problem', 'Proposal', 'Alternatives considered']
-      : PROPOSED_REQUIRED;
-    // Alternatives considered is checked for written content below; the rest
-    // of the required skeleton must be filled in too — validate fails on fresh
-    // proposals until every required section carries written content.
-    const meaningful = record.folder === 'rejected'
-      ? ['Problem', 'Proposal']
-      : ['Problem', 'Proposal', 'Acceptance criteria', 'Risks'];
-    issues.push(...sectionIssues(path, record.sections, required, meaningful));
+    const required = record.folder === 'rejected' ? REJECTION_SECTIONS : PROPOSAL_SECTIONS;
+    issues.push(...sectionIssues(path, record.sections, required));
   }
 
   if (record.folder === 'implemented') {
     const consequences = record.sections.find((section) => section.heading === 'Consequences');
     if (consequences !== undefined) {
       for (const heading of writtenHeadings(consequences.body, 3)) {
-        if (heading !== 'Acceptance criteria' && heading !== 'Risks') continue;
-        const replacement = heading === 'Acceptance criteria' ? '### Verification' : '### Trade-offs';
+        const replacement = CONSEQUENCE_HEADINGS.get(heading);
+        if (replacement === undefined) continue;
         issues.push({
           path,
-          message: `implemented record must not contain proposal-era subsection "### ${heading}"; use "${replacement}" and state shipped facts in the present tense`,
+          message: `implemented record must not contain proposal-era subsection "### ${heading}"; use "### ${replacement}" and state shipped facts in the present tense`,
         });
       }
     }
@@ -399,6 +393,12 @@ function inventoryIssues(root: string): ValidationIssue[] {
 }
 
 export function validateRepository(root: string): ValidationIssue[] {
+  return inspectRepository(root).issues;
+}
+
+/** Keep the inventory and proposal readiness from the same validation pass. */
+export function inspectRepository(root: string) {
+  const proposalErrors = new Map<AdrRecord, string>();
   const issues: ValidationIssue[] = [];
 
   const configFile = join(root, ADR_DIR, CONFIG_FILE);
@@ -427,12 +427,19 @@ export function validateRepository(root: string): ValidationIssue[] {
       path: ADR_DIR,
       message: error instanceof Error ? error.message : String(error),
     });
-    return issues;
+    return { issues, records: [], proposalErrors };
+  }
+
+  function report(record: AdrRecord, problems: ValidationIssue[]) {
+    issues.push(...problems);
+    if (record.folder === 'proposed' && problems[0] && !proposalErrors.has(record)) {
+      proposalErrors.set(record, problems[0].message);
+    }
   }
 
   const decisionRecords = new Map<number, AdrRecord>();
   for (const record of records) {
-    issues.push(...validateRecord(root, record));
+    report(record, validateRecord(root, record));
     if (record.number !== undefined) {
       if (decisionRecords.has(record.number)) {
         issues.push({
@@ -445,15 +452,14 @@ export function validateRepository(root: string): ValidationIssue[] {
   }
 
   for (const record of records) {
-    issues.push(...supersedeReferenceIssues(root, record, decisionRecords));
-    issues.push(...danglingReferenceIssues(relative(root, record.path), record, decisionRecords));
+    report(record, referenceIssues(root, record, decisionRecords));
   }
 
   // Code citations cross file and record boundaries, so they are a corpus
   // property checked once here rather than inside one record's validation.
-  issues.push(...citationIssues(root, records));
+  issues.push(...citationIssues(root, decisionRecords));
 
-  return issues;
+  return { issues, records, proposalErrors };
 }
 
 function supersedeReferenceIssues(
@@ -520,21 +526,19 @@ export function validateRecordReferences(
       decisions.set(candidate.number, candidate);
     }
   }
-  const issues: ValidationIssue[] = [];
-  if (record.number !== undefined) {
-    const path = relative(root, record.path);
-    for (const candidate of records) {
-      if (candidate.path !== record.path && candidate.number === record.number) {
-        issues.push({ path, message: `duplicate decision number ${record.number}` });
-        break;
-      }
-    }
+  const issues = referenceIssues(root, record, decisions);
+  if (record.number !== undefined && records.some(other =>
+    other.path !== record.path && other.number === record.number)) {
+    issues.unshift({ path: relative(root, record.path), message: `duplicate decision number ${record.number}` });
   }
-  issues.push(
+  return issues;
+}
+
+function referenceIssues(root: string, record: AdrRecord, decisions: Map<number, AdrRecord>): ValidationIssue[] {
+  return [
     ...supersedeReferenceIssues(root, record, decisions),
     ...danglingReferenceIssues(relative(root, record.path), record, decisions),
-  );
-  return issues;
+  ];
 }
 
 /**

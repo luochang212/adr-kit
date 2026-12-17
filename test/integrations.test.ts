@@ -1,4 +1,4 @@
-import { chmodSync, existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { chmodSync, existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, statSync, utimesSync, writeFileSync } from 'node:fs';
 import { execFileSync, spawnSync } from 'node:child_process';
 import { dirname, join } from 'node:path';
 import { tmpdir } from 'node:os';
@@ -921,4 +921,20 @@ describe('completionCommand', () => {
   it('rejects unsupported shells', () => {
     expect(() => completionCommand('powershell')).toThrow(/unsupported shell/);
   });
+});
+
+it('leaves unchanged commands, skills, resources and config untouched on repeat update', () => {
+  const root = makeTarget();
+  initCommand(root);
+  updateCommand(root);
+  const paths = [
+    'adr/config.yaml',
+    '.agents/commands/adrkit-visualize.md',
+    '.agents/skills/adrkit-visualize/SKILL.md',
+    '.agents/skills/adrkit-visualize/examples/decision-atlas.html',
+  ].map(path => join(root, path));
+  for (const path of paths) utimesSync(path, 1000000000, 1000000000);
+  const before = paths.map(path => statSync(path).mtimeMs);
+  updateCommand(root);
+  expect(paths.map(path => statSync(path).mtimeMs)).toEqual(before);
 });
