@@ -33,6 +33,19 @@ afterEach(() => {
 });
 
 describe('cli option handling', () => {
+  it('preserves the numeric prefix of a proposal slug without aliasing another proposal', () => {
+    process.chdir(makeRepo());
+    const log = vi.spyOn(console, 'log').mockImplementation(() => {});
+    main(['propose', '2025-Q1 plan']);
+    main(['propose', 'Q1 plan']);
+    for (const slug of ['2025-q1-plan', 'q1-plan']) {
+      log.mockClear();
+      main(['show', slug]);
+      expect(process.exitCode).toBeUndefined();
+      expect(log.mock.calls.flat().join('\n')).toContain(`-${slug}.md`);
+    }
+  });
+
   it.each(['folio', 'signal', 'random'])('exports a full atlas with --theme %s', theme => {
     process.chdir(makeRepo());
     vi.spyOn(console, 'log').mockImplementation(() => {});

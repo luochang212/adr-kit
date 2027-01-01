@@ -247,7 +247,7 @@ function scanRecords(root: string, folders: readonly AdrFolder[], needle?: strin
         const number = folder === 'implemented' || folder === 'archived'
           ? decisionNumberFromFileName(entry.replace(/\.md$/, ''))
           : undefined;
-        if (needle === undefined || fileNameMatchesQuery(entry, needle) ||
+        if (needle === undefined || fileNameMatchesQuery(entry, needle, folder) ||
             (number !== undefined && String(number) === needle)) throw problem;
         failure ??= problem;
       }
@@ -268,9 +268,11 @@ export function listProposals(root: string): AdrRecord[] {
   return listRecords(root).filter((record) => record.folder === 'proposed');
 }
 
-function fileNameMatchesQuery(fileName: string, needle: string): boolean {
+function fileNameMatchesQuery(fileName: string, needle: string, folder: AdrFolder): boolean {
   const bareName = fileName.replace(/\.md$/, '');
-  const slug = bareName.replace(/^\d{4}-\d{2}-\d{2}-/, '').replace(/^\d+-/, '');
+  const slug = folder === 'proposed' || folder === 'rejected'
+    ? bareName.replace(/^\d{4}-\d{2}-\d{2}-/, '')
+    : bareName.replace(/^\d+-/, '');
   return fileName === needle || bareName === needle || slug === needle;
 }
 
@@ -312,7 +314,7 @@ function recordMatchesQuery(
   record: Pick<AdrRecord, 'fileName' | 'title' | 'folder' | 'number'>,
   needle: string,
 ): boolean {
-  if (fileNameMatchesQuery(record.fileName, needle)) return true;
+  if (fileNameMatchesQuery(record.fileName, needle, record.folder)) return true;
   if (record.title === needle || `# ADR: ${record.title}` === needle) {
     return true;
   }
